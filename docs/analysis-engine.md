@@ -44,6 +44,13 @@ nouvelle tentative et **sans modèle de remplacement**. Le modèle exact est enr
 chaque résultat ; une analyse commencée avec un modèle n'est jamais poursuivie avec un autre
 (`model_changed`).
 
+Pour connaître les identifiants réellement disponibles avec votre clé (commande non encore
+exécutée contre l'API réelle dans ce dépôt) :
+
+```bash
+npm run models
+```
+
 ### Mode simulé
 
 `BIDLENS_AI_MODE=simulated` branche un client qui n'appelle aucun modèle et produit des sorties

@@ -106,6 +106,7 @@ avant `npm run build`.
 | `npm run recette:supabase`                | Recette dans un navigateur, application démarrée       |
 | `npm run benchmark`                       | Évaluation sur les dossiers fictifs (appels payants)   |
 | `npm run fixtures`                        | Régénère les documents fictifs de test                 |
+| `npm run models`                          | Liste les modèles disponibles pour la clé Anthropic    |
 
 ## Tests
 
