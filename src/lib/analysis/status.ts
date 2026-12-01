@@ -6,14 +6,14 @@
  * code ne puisse produire un état incohérent. Les tests `tests/db/transitions.test.ts`
  * vérifient que les deux définitions restent identiques.
  *
- * Phase 1 : définition des états et des règles uniquement. Le moteur de traitement
- * (déclenchement, verrouillage, reprises) sera spécifié avant la Phase 3.
+ * `extracted` est un état de repos : le texte est extrait et l'analyse IA n'a pas commencé.
  */
 
 export const ANALYSIS_STATUSES = [
   "pending_upload",
   "uploaded",
   "extracting",
+  "extracted",
   "analyzing",
   "completed",
   "failed",
@@ -33,7 +33,8 @@ export const ANALYSIS_MAX_ATTEMPTS = 3;
 export const ANALYSIS_TRANSITIONS: Readonly<Record<AnalysisStatus, readonly AnalysisStatus[]>> = {
   pending_upload: ["uploaded", "failed"],
   uploaded: ["extracting", "failed"],
-  extracting: ["analyzing", "failed"],
+  extracting: ["extracted", "failed"],
+  extracted: ["analyzing", "failed"],
   analyzing: ["completed", "failed"],
   completed: [],
   failed: ["uploaded"],

@@ -28,13 +28,15 @@ describe("transitions", () => {
   it("autorise le parcours nominal", () => {
     expect(canTransition("pending_upload", "uploaded")).toBe(true);
     expect(canTransition("uploaded", "extracting")).toBe(true);
-    expect(canTransition("extracting", "analyzing")).toBe(true);
+    expect(canTransition("extracting", "extracted")).toBe(true);
+    expect(canTransition("extracted", "analyzing")).toBe(true);
     expect(canTransition("analyzing", "completed")).toBe(true);
   });
 
   it("interdit les raccourcis et les retours arrière", () => {
     expect(canTransition("pending_upload", "extracting")).toBe(false);
     expect(canTransition("uploaded", "analyzing")).toBe(false);
+    expect(canTransition("extracting", "analyzing")).toBe(false);
     expect(canTransition("uploaded", "completed")).toBe(false);
     expect(canTransition("analyzing", "extracting")).toBe(false);
     expect(canTransition("completed", "failed")).toBe(false);
@@ -47,7 +49,13 @@ describe("transitions", () => {
   });
 
   it("tout statut non terminal peut échouer", () => {
-    for (const status of ["pending_upload", "uploaded", "extracting", "analyzing"] as const) {
+    for (const status of [
+      "pending_upload",
+      "uploaded",
+      "extracting",
+      "extracted",
+      "analyzing",
+    ] as const) {
       expect(canTransition(status, "failed")).toBe(true);
     }
   });
@@ -143,7 +151,7 @@ describe("détection d'un traitement bloqué", () => {
   });
 
   it("ne signale jamais une analyse en attente de traitement, terminée ou échouée", () => {
-    for (const status of ["uploaded", "completed", "failed"] as const) {
+    for (const status of ["uploaded", "extracted", "completed", "failed"] as const) {
       expect(
         detectStall(
           {

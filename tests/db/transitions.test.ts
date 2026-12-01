@@ -115,7 +115,16 @@ describe("transitions", () => {
     expect(row.processing_started_at).toBeInstanceOf(Date);
     expect(row.processing_heartbeat_at).toBeInstanceOf(Date);
 
-    await setStatus(id, "status = 'analyzing', page_count = 8, locator_type = 'page'");
+    await setStatus(
+      id,
+      "status = 'extracted', page_count = 8, locator_type = 'page', extraction_version = 'test-1'",
+    );
+    row = await readAnalysis(id);
+    expect(row).toMatchObject({ status: "extracted", page_count: 8, attempt_count: 1 });
+    expect(row.processing_heartbeat_at).toBeNull();
+
+    await setStatus(id, "status = 'analyzing'");
+    expect((await readAnalysis(id)).processing_heartbeat_at).toBeInstanceOf(Date);
     await setStatus(id, "status = 'completed', verdict = 'GO', score = 82, confidence = 'high'");
     row = await readAnalysis(id);
     expect(row).toMatchObject({ status: "completed", verdict: "GO", score: 82, attempt_count: 1 });
@@ -124,7 +133,14 @@ describe("transitions", () => {
   });
 
   it("refuse toute transition non listée, y compris pour le rôle serveur", async () => {
-    for (const from of ["uploaded", "extracting", "analyzing", "completed", "failed"] as const) {
+    for (const from of [
+      "uploaded",
+      "extracting",
+      "extracted",
+      "analyzing",
+      "completed",
+      "failed",
+    ] as const) {
       for (const to of ANALYSIS_STATUSES) {
         if (to === from || canTransition(from, to)) continue;
         const { id } = await createAnalysis(userId);
@@ -133,7 +149,7 @@ describe("transitions", () => {
           setStatus(
             id,
             `status = '${to}', verdict = 'GO', score = 50, confidence = 'low', error_code = 'test_code',
-             page_count = 3, locator_type = 'page'`,
+             page_count = 3, locator_type = 'page', extraction_version = 'test-1'`,
           ),
         );
         expect(state, `${from} -> ${to}`).toBe(SQLSTATE.checkViolation);
@@ -146,10 +162,26 @@ describe("transitions", () => {
     expect(await sqlState(setStatus(id, "status = 'uploaded'"))).toBe(SQLSTATE.checkViolation);
   });
 
-  it("refuse de passer en analyzing sans pages extraites", async () => {
+  it("refuse de passer en extracted sans pages, type de repère et version d'extraction", async () => {
     const { id } = await createAnalysis(userId);
     await advanceAnalysis(id, "extracting");
-    expect(await sqlState(setStatus(id, "status = 'analyzing'"))).toBe(SQLSTATE.checkViolation);
+    expect(await sqlState(setStatus(id, "status = 'extracted'"))).toBe(SQLSTATE.checkViolation);
+    expect(
+      await sqlState(setStatus(id, "status = 'extracted', page_count = 3, locator_type = 'page'")),
+    ).toBe(SQLSTATE.checkViolation);
+  });
+
+  it("l'analyse IA ne peut plus démarrer directement depuis l'extraction", async () => {
+    const { id } = await createAnalysis(userId);
+    await advanceAnalysis(id, "extracting");
+    expect(
+      await sqlState(
+        setStatus(
+          id,
+          "status = 'analyzing', page_count = 3, locator_type = 'page', extraction_version = 'test-1'",
+        ),
+      ),
+    ).toBe(SQLSTATE.checkViolation);
   });
 
   it("completed exige verdict, score et confiance ; failed exige un code d'erreur", async () => {

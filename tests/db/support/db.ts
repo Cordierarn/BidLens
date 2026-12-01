@@ -99,7 +99,8 @@ export async function createAnalysis(
   return { id, storagePath };
 }
 
-export type AnalysisTarget = "uploaded" | "extracting" | "analyzing" | "completed" | "failed";
+export type AnalysisTarget =
+  "uploaded" | "extracting" | "extracted" | "analyzing" | "completed" | "failed";
 
 /** Fait avancer une analyse jusqu'au statut voulu en respectant les transitions autorisées. */
 export async function advanceAnalysis(analysisId: string, target: AnalysisTarget): Promise<void> {
@@ -121,9 +122,13 @@ export async function advanceAnalysis(analysisId: string, target: AnalysisTarget
       return;
     }
     await db.query(
-      `update public.analyses set status = 'analyzing', page_count = 12, locator_type = 'page' where id = $1`,
+      `update public.analyses
+       set status = 'extracted', page_count = 12, locator_type = 'page', extraction_version = 'test-1'
+       where id = $1`,
       [analysisId],
     );
+    if (target === "extracted") return;
+    await db.query(`update public.analyses set status = 'analyzing' where id = $1`, [analysisId]);
     if (target === "analyzing") return;
     await db.query(
       `update public.analyses

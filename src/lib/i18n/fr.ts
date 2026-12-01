@@ -133,6 +133,7 @@ export const fr = {
     pending_upload: "En attente du fichier",
     uploaded: "Document envoyé",
     extracting: "Extraction en cours",
+    extracted: "Document prêt",
     analyzing: "Analyse en cours",
     completed: "Analyse terminée",
     failed: "Analyse échouée",
