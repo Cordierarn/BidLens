@@ -93,6 +93,9 @@ describe("suppression d'une analyse", () => {
     expect(rows.map((r) => r.column_name)).toEqual([
       "analysis_id",
       "attempt_number",
+      "batch_count",
+      "cache_creation_input_tokens",
+      "cache_read_input_tokens",
       "call_count",
       "created_at",
       "duration_ms",
@@ -107,6 +110,7 @@ describe("suppression d'une analyse", () => {
       "page_count",
       "pricing_version",
       "processing_strategy",
+      "retry_count",
       "user_id",
     ]);
     // Aucune colonne de texte libre non bornée ni JSON.

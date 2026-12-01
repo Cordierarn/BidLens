@@ -37,8 +37,24 @@ export const ANALYSIS_TRANSITIONS: Readonly<Record<AnalysisStatus, readonly Anal
   extracted: ["analyzing", "failed"],
   analyzing: ["completed", "failed"],
   completed: [],
-  failed: ["uploaded"],
+  failed: ["uploaded", "extracted"],
 };
+
+/** Étapes d'un job d'analyse IA, dans l'ordre. Identiques à l'enum SQL `analysis_job_stage`. */
+export const ANALYSIS_JOB_STAGES = [
+  "prepare",
+  "extract_facts",
+  "verify_citations",
+  "consolidate",
+  "evaluate",
+  "score",
+  "synthesize",
+  "finalize",
+] as const;
+export type AnalysisJobStage = (typeof ANALYSIS_JOB_STAGES)[number];
+
+export const ANALYSIS_JOB_STATUSES = ["queued", "running", "succeeded", "failed"] as const;
+export type AnalysisJobStatus = (typeof ANALYSIS_JOB_STATUSES)[number];
 
 export function isAnalysisStatus(value: unknown): value is AnalysisStatus {
   return typeof value === "string" && (ANALYSIS_STATUSES as readonly string[]).includes(value);

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  ANALYSIS_JOB_STAGES,
   ANALYSIS_MAX_ATTEMPTS,
   ANALYSIS_STATUSES,
   ANALYSIS_TRANSITIONS,
@@ -66,9 +67,19 @@ describe("cohérence entre le code et la base", () => {
     expect(rows[0]?.max).toBe(ANALYSIS_MAX_ATTEMPTS);
   });
 
-  it("completed est terminal et failed ne permet que la relance", () => {
+  it("completed est terminal et failed ne permet que les deux relances", () => {
     expect(ANALYSIS_TRANSITIONS.completed).toEqual([]);
-    expect(ANALYSIS_TRANSITIONS.failed).toEqual(["uploaded"]);
+    expect(ANALYSIS_TRANSITIONS.failed).toEqual(["uploaded", "extracted"]);
+  });
+
+  it("l'enum SQL des étapes de job contient exactement les étapes TypeScript", async () => {
+    const { rows } = await asOwner((db) =>
+      db.query<{ label: string }>(
+        `select e.enumlabel as label from pg_enum e join pg_type t on t.oid = e.enumtypid
+         where t.typname = 'analysis_job_stage' order by e.enumsortorder`,
+      ),
+    );
+    expect(rows.map((r) => r.label)).toEqual([...ANALYSIS_JOB_STAGES]);
   });
 });
 

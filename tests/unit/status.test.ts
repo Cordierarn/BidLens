@@ -42,6 +42,9 @@ describe("transitions", () => {
     expect(canTransition("completed", "failed")).toBe(false);
     expect(canTransition("completed", "uploaded")).toBe(false);
     expect(canTransition("failed", "extracting")).toBe(false);
+    expect(canTransition("failed", "analyzing")).toBe(false);
+    // Relance de l'analyse IA sans réextraction.
+    expect(canTransition("failed", "extracted")).toBe(true);
   });
 
   it("aucun statut ne peut transiter vers lui-même", () => {

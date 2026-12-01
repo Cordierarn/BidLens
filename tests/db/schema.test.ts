@@ -10,6 +10,8 @@ const USER_TABLES = [
   "document_pages",
   "analysis_results",
   "usage_events",
+  "analysis_jobs",
+  "analysis_job_steps",
 ];
 
 describe("schéma et privilèges", () => {
@@ -45,13 +47,13 @@ describe("schéma et privilèges", () => {
     );
     const byTable: Record<string, string[]> = {};
     for (const row of rows) (byTable[row.table_name] ??= []).push(row.privilege_type);
+    // Droits accordés sur la table entière. Résultats, événements d'usage et jobs ne sont
+    // lisibles que colonne par colonne (voir le test suivant).
     expect(byTable).toEqual({
       analyses: ["SELECT"],
-      analysis_results: ["SELECT"],
       company_criteria: ["DELETE", "INSERT", "SELECT", "UPDATE"],
       document_pages: ["SELECT"],
       profiles: ["SELECT"],
-      usage_events: ["SELECT"],
     });
 
     const columns = await asOwner((db) =>
@@ -65,6 +67,65 @@ describe("schéma et privilèges", () => {
     expect(columns.rows).toEqual([
       { table_name: "profiles", column_name: "company_name", privilege_type: "UPDATE" },
     ]);
+  });
+
+  it("ne rend lisibles que les colonnes non sensibles des résultats, de l'usage et des jobs", async () => {
+    const { rows } = await asOwner((db) =>
+      db.query<{ table_name: string; column_name: string }>(
+        `select table_name, column_name from information_schema.column_privileges
+         where table_schema = 'public' and grantee = 'authenticated' and privilege_type = 'SELECT'
+           and table_name in ('analysis_results', 'usage_events', 'analysis_jobs', 'analysis_job_steps')
+         order by table_name, column_name`,
+      ),
+    );
+    const byTable: Record<string, string[]> = {};
+    for (const row of rows) (byTable[row.table_name] ??= []).push(row.column_name);
+
+    expect(byTable.analysis_job_steps).toBeUndefined();
+    expect(byTable.analysis_jobs).toEqual([
+      "analysis_id",
+      "created_at",
+      "error_code",
+      "finished_at",
+      "id",
+      "run_number",
+      "stage",
+      "started_at",
+      "status",
+      "user_id",
+    ]);
+    expect(byTable.analysis_results).toEqual([
+      "analysis_id",
+      "citation_stats",
+      "coverage",
+      "created_at",
+      "model_name",
+      "prompt_version",
+      "schema_version",
+      "score_breakdown",
+      "scoring_version",
+      "structured_result",
+    ]);
+    expect(byTable.usage_events).toEqual([
+      "analysis_id",
+      "attempt_number",
+      "created_at",
+      "event_type",
+      "id",
+      "outcome",
+      "user_id",
+    ]);
+    // Coût, tokens et métriques internes ne sont jamais lisibles depuis le navigateur.
+    const readable = Object.values(byTable).flat();
+    for (const sensitive of [
+      "metrics",
+      "estimated_cost_usd",
+      "input_tokens",
+      "output_tokens",
+      "lease_owner",
+    ]) {
+      expect(readable).not.toContain(sensitive);
+    }
   });
 
   it("n'expose aucune fonction interne aux rôles anon et authenticated", async () => {
