@@ -1,0 +1,13 @@
+{
+  "company_name": "Atelier Automatismes Fictif SARL",
+  "expertise": ["Automatisme industriel", "Supervision SCADA", "Intégration MES"],
+  "certifications": ["ISO 9001", "Qualifelec (fictif)"],
+  "technologies": ["Siemens TIA Portal", "Schneider EcoStruxure", "OPC UA", "Ignition"],
+  "excluded_sectors": ["Armement"],
+  "geographic_scope": "France métropolitaine, déplacements ponctuels en Belgique",
+  "minimum_budget": 20000,
+  "maximum_budget": 400000,
+  "budget_currency": "EUR",
+  "capacity_notes": "Deux automaticiens disponibles à partir du deuxième trimestre.",
+  "minimum_lead_time_days": 15
+}

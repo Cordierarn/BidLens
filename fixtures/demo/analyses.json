@@ -1,0 +1,17 @@
+[
+  {
+    "title": "Modernisation de la supervision — station de pompage (fictif)",
+    "original_filename": "dce-supervision-station-fictive.pdf",
+    "target_status": "completed"
+  },
+  {
+    "title": "RFP MES atelier d'assemblage (fictif)",
+    "original_filename": "rfp-mes-fictif.docx",
+    "target_status": "analyzing"
+  },
+  {
+    "title": "Audit cybersécurité OT — site de démonstration (fictif)",
+    "original_filename": "cctp-audit-ot-fictif.pdf",
+    "target_status": "failed"
+  }
+]

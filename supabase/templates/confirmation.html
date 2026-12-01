@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="fr">
+  <body style="font-family: Arial, Helvetica, sans-serif; color: #0d1830; line-height: 1.5">
+    <h2 style="margin: 0 0 16px">Confirmez votre adresse email</h2>
+    <p>Bonjour,</p>
+    <p>
+      Vous venez de créer un compte BidLens. Pour l'activer, ouvrez le lien ci-dessous puis
+      cliquez sur « Continuer ».
+    </p>
+    <p>
+      <a
+        href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email"
+        style="display: inline-block; padding: 12px 20px; background: #1d4fd8; color: #ffffff; text-decoration: none; border-radius: 8px"
+        >Confirmer mon adresse</a
+      >
+    </p>
+    <p style="color: #4f5b76; font-size: 14px">
+      Si vous n'êtes pas à l'origine de cette demande, ignorez simplement ce message : aucun
+      compte ne sera activé.
+    </p>
+  </body>
+</html>
