@@ -1,5 +1,5 @@
 /**
- * Recette automatisée contre un VRAI projet Supabase (comptes, isolation, stockage).
+ * Recette automatisée contre un VRAI projet Supabase (comptes, isolation, stockage, analyse).
  *
  * Usage :
  *   1. démarrer l'application :  npm run dev
@@ -477,10 +477,12 @@ async function documents(browser) {
   );
   check(
     S,
-    "aucun résultat IA annoncé",
-    technical.includes("L'analyse IA n'est pas encore disponible") &&
-      !/Go\b|No-Go|score/i.test(technical.replace("Go/No-Go n'est produit", "")),
+    "document prêt : lancement proposé, aucun verdict avant analyse",
+    technical.includes("Document prêt pour l'analyse") &&
+      (await page.locator("[data-action=analyze]").count()) === 1 &&
+      (await page.locator("[data-verdict]").count()) === 0,
   );
+
   if (shots) await page.screenshot({ path: `${shots}/doc-technique-pdf.png`, fullPage: true });
 
   const row = (
@@ -1070,6 +1072,504 @@ async function deletion({ idA, idB }) {
   );
 }
 
+/**
+ * Parcours d'analyse complet dans le navigateur : critères, lancement, fermeture de la page,
+ * traitement côté serveur, retour, rapport, citations, détails du scoring, suppression.
+ *
+ * Le moteur utilisé est celui du serveur de développement. S'il tourne en mode simulé
+ * (BIDLENS_AI_MODE=simulated), cette section valide la mécanique et l'interface, pas la
+ * qualité d'analyse : la recette le signale explicitement.
+ */
+async function analysis(browser) {
+  const S = "Analyse IA";
+  const shots = process.env.RECETTE_SHOTS;
+  const DOSSIER = path.resolve(import.meta.dirname, "../tests/fixtures/benchmark/dossier-a.pdf");
+  const WORKER_SECRET = process.env.WORKER_SECRET;
+  const owner = await confirmedUser("ia-a");
+  const intruder = await confirmedUser("ia-b");
+  const poll = async (read, until, timeoutMs = 120_000) => {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const value = await read();
+      if (until(value) || Date.now() > deadline) return value;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  };
+  const statusOf = async (id) =>
+    (
+      await admin
+        .from("analyses")
+        .select("status, verdict, score, error_code")
+        .eq("id", id)
+        .single()
+    ).data;
+
+  // --- Route interne : protégée par un secret, sans session -------------------------------
+  const noSecret = await fetch(`${SITE}/api/internal/worker`, { method: "POST" });
+  const badSecret = await fetch(`${SITE}/api/internal/worker`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${"x".repeat(48)}` },
+  });
+  check(
+    S,
+    "route interne de traitement refusée sans secret ou avec un mauvais secret",
+    noSecret.status === 401 && badSecret.status === 401,
+    `${noSecret.status}/${badSecret.status}`,
+  );
+  const anonymous = await fetch(`${SITE}/api/analyses/${randomUUID()}/analyze`, {
+    method: "POST",
+    headers: { Origin: SITE },
+  });
+  check(S, "lancement refusé sans session", anonymous.status === 401, String(anonymous.status));
+
+  // --- Critères de l'entreprise ----------------------------------------------------------
+  let context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const bodies = [];
+  const watch = (ctx) =>
+    ctx.on("response", async (response) => {
+      if (!response.url().startsWith(SITE)) return;
+      try {
+        bodies.push(await response.text());
+      } catch {
+        // Réponse sans corps.
+      }
+    });
+  watch(context);
+  let page = await loginInBrowser(context, owner.address);
+  await page.click('nav a:has-text("Critères")');
+  await page.waitForURL(`${SITE}/settings/criteria`);
+  await page.fill("#expertise", "Automatisme industriel\nSupervision SCADA");
+  await page.fill("#certifications", "ISO 9001\nISO 14001");
+  await page.fill("#technologies", "Siemens TIA Portal\nOPC UA");
+  await page.fill("#excluded_sectors", "Armement");
+  await page.fill("#geographic_scope", "France métropolitaine");
+  await page.fill("#minimum_budget", "600 000");
+  await page.fill("#maximum_budget", "30000");
+  await page.fill("#minimum_lead_time_days", "15");
+  await page.click("main button[type=submit]");
+  await page.locator("#maximum_budget-error").waitFor();
+  check(
+    S,
+    "critères : budget incohérent refusé, saisie conservée",
+    (await page.inputValue("#expertise")).includes("Supervision SCADA") &&
+      (await page.inputValue("#minimum_budget")) === "600 000",
+  );
+  await page.fill("#minimum_budget", "30 000");
+  await page.fill("#maximum_budget", "600000");
+  await page.click("main button[type=submit]");
+  await page.getByText("Vos critères sont enregistrés").waitFor();
+  const { data: stored } = await admin
+    .from("company_criteria")
+    .select("*")
+    .eq("user_id", owner.id)
+    .single();
+  check(
+    S,
+    "critères enregistrés pour ce seul compte",
+    stored?.certifications?.join("|") === "ISO 9001|ISO 14001" &&
+      Number(stored?.minimum_budget) === 30000 &&
+      Number(stored?.maximum_budget) === 600000 &&
+      stored?.minimum_lead_time_days === 15,
+    JSON.stringify(stored),
+  );
+  if (shots) await page.screenshot({ path: `${shots}/ia-criteres.png`, fullPage: true });
+
+  // --- Envoi et extraction du dossier fictif A --------------------------------------------
+  await page.goto(`${SITE}/analyses/new`);
+  await page.setInputFiles("#document", DOSSIER);
+  await page.click('button:has-text("Envoyer le document")');
+  await page.waitForURL(/\/analyses\/[0-9a-f-]{36}$/, { timeout: 120_000 });
+  const id = page.url().split("/").pop();
+  await page.locator("[data-action=analyze]").waitFor();
+  const ready = await page.innerText("main");
+  const simulated = ready.includes("client SIMULÉ");
+  note(
+    S,
+    simulated
+      ? "MOTEUR SIMULÉ (BIDLENS_AI_MODE=simulated) : mécanique et interface validées, aucune mesure de qualité."
+      : "moteur réel : le modèle configuré par ANTHROPIC_MODEL est appelé.",
+  );
+  check(S, "document prêt : bouton de lancement", ready.includes("Document prêt pour l'analyse"));
+  if (shots) await page.screenshot({ path: `${shots}/ia-pret.png`, fullPage: true });
+
+  const foreign = await (async () => {
+    const other = await browser.newContext();
+    const otherPage = await loginInBrowser(other, intruder.address);
+    const response = await otherPage.request.post(`${SITE}/api/analyses/${id}/analyze`, {
+      headers: { Origin: SITE },
+    });
+    const view = await otherPage.goto(`${SITE}/analyses/${id}`);
+    await other.close();
+    return { api: response.status(), page: view?.status() };
+  })();
+  check(
+    S,
+    "un autre compte ne peut ni lancer ni voir cette analyse",
+    foreign.api === 404 && foreign.page === 404,
+    JSON.stringify(foreign),
+  );
+  check(S, "toujours prête après la tentative", (await statusOf(id)).status === "extracted");
+
+  // --- Lancement, puis fermeture immédiate du navigateur ----------------------------------
+  const launched = page.waitForResponse((response) =>
+    response.url().endsWith(`/api/analyses/${id}/analyze`),
+  );
+  await page.click("[data-action=analyze]");
+  const launchResponse = await launched;
+  await context.close();
+  check(
+    S,
+    "lancement accepté immédiatement (202), page fermée aussitôt",
+    launchResponse.status() === 202,
+    String(launchResponse.status()),
+  );
+  const startedAt = Date.now();
+  const done = await poll(
+    () => statusOf(id),
+    (row) => row.status === "completed" || row.status === "failed",
+    simulated ? 60_000 : 600_000,
+  );
+  check(
+    S,
+    "l'analyse se termine côté serveur, navigateur fermé",
+    done.status === "completed",
+    JSON.stringify(done),
+  );
+  note(
+    S,
+    `terminée ${Math.round((Date.now() - startedAt) / 1000)} s après la fermeture de la page`,
+  );
+  const { data: job } = await admin
+    .from("analysis_jobs")
+    .select("status, stage, run_number, lease_owner")
+    .eq("analysis_id", id)
+    .single();
+  check(
+    S,
+    "traitement enregistré comme réussi, bail libéré",
+    job?.status === "succeeded" && job?.lease_owner === null,
+    JSON.stringify(job),
+  );
+
+  // --- Retour : nouvelle session de navigateur --------------------------------------------
+  context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  watch(context);
+  page = await loginInBrowser(context, owner.address);
+  const dashboard = await page.innerText("main");
+  check(
+    S,
+    "tableau de bord : verdict et score de l'analyse terminée",
+    (await page.locator("[data-verdict]").count()) === 1 && /\d+\/100/.test(dashboard),
+  );
+  await page.click(`a:has-text("Ouvrir")`);
+  await page.waitForURL(`${SITE}/analyses/${id}`);
+  await page.locator("[data-report]").waitFor();
+  const report = await page.innerText("main");
+  const verdict = await page.locator("[data-report] [data-verdict]").getAttribute("data-verdict");
+  const score = await page.locator("[data-score]").getAttribute("data-score");
+  const coverage = await page.locator("[data-coverage]").getAttribute("data-coverage");
+  check(
+    S,
+    "en-tête : verdict, score, couverture, confiance, raisons du verdict",
+    ["GO", "CLARIFY", "NO_GO"].includes(verdict) &&
+      String(done.score) === score &&
+      Number(coverage) >= 0 &&
+      /Confiance (faible|moyenne|élevée)/.test(report) &&
+      (await page.locator("[data-verdict-reasons] li").count()) >= 1,
+    `${verdict}/${score}/${coverage}`,
+  );
+  check(
+    S,
+    "verdict affiché = verdict calculé et enregistré en base",
+    verdict === done.verdict,
+    `${verdict} / ${done.verdict}`,
+  );
+  const sections = [
+    "blockers",
+    "strengths",
+    "clarify",
+    "dates",
+    "requirements",
+    "deliverables",
+    "documents",
+    "risks",
+    "contradictions",
+    "questions",
+    "plan",
+    "scoring",
+  ];
+  const present = await Promise.all(sections.map((key) => page.locator(`section#${key}`).count()));
+  check(
+    S,
+    "les douze rubriques du rapport sont présentes",
+    present.every((n) => n === 1),
+    present.join(""),
+  );
+  check(
+    S,
+    "résultat simulé signalé comme tel (ou absent avec le vrai modèle)",
+    report.includes("Résultat SIMULÉ") === simulated,
+  );
+  check(
+    S,
+    "avertissement IA responsable affiché",
+    (await page.innerText("body")).includes("analyse préparatoire assistée par IA"),
+  );
+
+  // --- Citations ----------------------------------------------------------------------------
+  const sources = await page.$$eval("[data-source-status]", (items) =>
+    items.map((item) => ({
+      status: item.getAttribute("data-source-status"),
+      text: item.innerText,
+    })),
+  );
+  const verifiedSources = sources.filter((source) => source.status?.startsWith("VERIFIED"));
+  check(
+    S,
+    "citations : repère « Page N », extrait entre guillemets et statut de vérification",
+    verifiedSources.length >= 3 &&
+      verifiedSources.every(
+        (source) => /Page \d+/.test(source.text) && /« .+ »/s.test(source.text),
+      ),
+    `${verifiedSources.length}/${sources.length}`,
+  );
+  const { data: pages } = await admin
+    .from("document_pages")
+    .select("page_number, extracted_text")
+    .eq("analysis_id", id);
+  const normalize = (text) => text.replace(/\s+/g, " ").trim().toLowerCase();
+  const allText = normalize((pages ?? []).map((p) => p.extracted_text).join(" "));
+  const quotes = await page.$$eval('[data-source-status^="VERIFIED"] blockquote', (items) =>
+    items.map((item) => item.innerText.replace(/^«\s*/, "").replace(/\s*»$/, "")),
+  );
+  const missing = quotes.filter((quote) => !allText.includes(normalize(quote)));
+  check(
+    S,
+    "chaque extrait affiché comme vérifié figure mot pour mot dans le texte extrait",
+    quotes.length >= 3 && missing.length === 0,
+    `${quotes.length} extraits, ${missing.length} introuvables : ${missing.slice(0, 2).join(" | ")}`,
+  );
+  const unverifiedShown = sources.filter((source) => source.status === "UNVERIFIED");
+  check(
+    S,
+    "un extrait non vérifié n'est jamais présenté comme une preuve",
+    unverifiedShown.every((source) => source.text.includes("Non vérifié")) &&
+      (await page.locator('[data-group="unverified"] [data-evidence="verified"]').count()) === 0,
+    String(unverifiedShown.length),
+  );
+  check(
+    S,
+    "informations absentes affichées comme « non trouvées », distinctes des preuves",
+    (await page.locator('[data-summary="not_found"]').count()) ===
+      (await page.locator('[data-summary="not_found"] [data-evidence="missing"]').count()) &&
+      (await page.locator('[data-summary="not_found"] [data-source-status]').count()) === 0,
+  );
+
+  // --- Détails du scoring -----------------------------------------------------------------
+  const dimensions = await page.$$eval("section#scoring [data-dimension]", (items) =>
+    items.map((item) => ({ key: item.getAttribute("data-dimension"), text: item.innerText })),
+  );
+  const weights = dimensions.map((d) => Number(/Pondération (\d+) %/.exec(d.text)?.[1] ?? 0));
+  check(
+    S,
+    "détails du scoring : sept dimensions, pondérations totalisant 100 %",
+    dimensions.length === 7 && weights.reduce((a, b) => a + b, 0) === 100,
+    weights.join("+"),
+  );
+  check(
+    S,
+    "une dimension non évaluable n'affiche aucune note",
+    dimensions
+      .filter((d) => d.text.includes("Non évaluable"))
+      .every((d) => !/\d+ \/ 100/.test(d.text)),
+  );
+  check(
+    S,
+    "statistiques de citations affichées",
+    /Citations : \d+ retrouvées dans le document sur \d+ produites/.test(report),
+  );
+  const { data: resultRow } = await admin
+    .from("analysis_results")
+    .select("model_name, schema_version, prompt_version, scoring_version, coverage, metrics")
+    .eq("analysis_id", id)
+    .single();
+  check(
+    S,
+    "résultat enregistré avec modèle exact et versions",
+    Boolean(resultRow?.model_name) &&
+      resultRow?.schema_version === "result-1" &&
+      Boolean(resultRow?.prompt_version) &&
+      Boolean(resultRow?.scoring_version) &&
+      String(resultRow?.coverage) === coverage,
+    JSON.stringify({ ...resultRow, metrics: undefined }),
+  );
+  note(
+    S,
+    `modèle enregistré : ${resultRow?.model_name} ; appels : ${resultRow?.metrics?.api_calls} ; tokens ${resultRow?.metrics?.usage?.inputTokens}/${resultRow?.metrics?.usage?.outputTokens} ; coût estimé : ${resultRow?.metrics?.estimated_cost_usd ?? "non calculable"}`,
+  );
+  if (shots) await page.screenshot({ path: `${shots}/ia-rapport.png`, fullPage: true });
+
+  // --- Aucun secret, aucun coût dans ce que reçoit le navigateur ---------------------------
+  const received = bodies.join("\n");
+  check(
+    S,
+    "aucun secret dans les réponses reçues par le navigateur",
+    !received.includes(SECRET_KEY) &&
+      !(WORKER_SECRET && received.includes(WORKER_SECRET)) &&
+      !/sk-ant-[A-Za-z0-9_-]{8,}/.test(received),
+  );
+  const api = await page.request.get(`${SITE}/api/analyses/${id}`);
+  const apiBody = await api.text();
+  check(
+    S,
+    "l'API ne renvoie ni chemin de stockage, ni coût, ni tokens",
+    api.status() === 200 && !/storage_path|estimated_cost|input_tokens|inputTokens/.test(apiBody),
+  );
+
+  // --- Progression réelle, reprise par la route interne, sans rechargement manuel -----------
+  await page.goto(`${SITE}/analyses/new`);
+  await page.setInputFiles("#document", {
+    name: "dossier-a-progression.pdf",
+    mimeType: "application/pdf",
+    buffer: (await import("node:fs")).readFileSync(DOSSIER),
+  });
+  await page.click('button:has-text("Envoyer le document")');
+  await page.waitForURL(/\/analyses\/[0-9a-f-]{36}$/, { timeout: 120_000 });
+  const second = page.url().split("/").pop();
+  await page.locator("[data-action=analyze]").waitFor();
+  // Mise en file directe : aucun exécutant n'est déclenché, l'analyse reste en attente.
+  const { data: enqueued, error: enqueueError } = await admin.rpc("enqueue_analysis_job", {
+    p_analysis_id: second,
+    p_user_id: owner.id,
+    p_criteria_snapshot: null,
+    p_max_runs: 3,
+  });
+  check(
+    S,
+    "mise en file directe acceptée",
+    enqueued?.outcome === "enqueued",
+    enqueueError?.message,
+  );
+  await page.reload();
+  await page.locator('[data-step="prepare"][data-state="active"]').waitFor();
+  const progress = await page
+    .locator("[role=status]")
+    .filter({ hasText: "Analyse en cours" })
+    .innerText();
+  check(
+    S,
+    "progression : sept états métier, étape réelle active, aucun pourcentage",
+    (await page.locator("[data-step]").count()) === 7 &&
+      progress.includes("Extraction des exigences") &&
+      progress.includes("Vérification des sources") &&
+      progress.includes("Calcul du score") &&
+      !/%/.test(progress),
+  );
+  check(
+    S,
+    "pendant l'analyse : fermeture de page possible annoncée, pas de bouton de lancement",
+    progress.includes("Vous pouvez fermer cette page") &&
+      (await page.locator("[data-action=analyze]").count()) === 0,
+  );
+  if (shots) await page.screenshot({ path: `${shots}/ia-progression.png`, fullPage: true });
+  await admin.from("analysis_jobs").update({ stage: "verify_citations" }).eq("id", enqueued.job_id);
+  await page
+    .locator('[data-step="verify_citations"][data-state="active"]')
+    .waitFor({ timeout: 15_000 });
+  check(
+    S,
+    "la progression suit l'état enregistré en base, sans action de l'utilisateur",
+    (await page.locator('[data-step="extract_facts"][data-state="done"]').count()) === 1,
+  );
+  if (WORKER_SECRET) {
+    const kick = await fetch(`${SITE}/api/internal/worker`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${WORKER_SECRET}` },
+    });
+    check(
+      S,
+      "route interne acceptée avec le secret (202)",
+      kick.status === 202,
+      String(kick.status),
+    );
+    await page.locator("[data-report]").waitFor({ timeout: simulated ? 60_000 : 600_000 });
+    check(
+      S,
+      "l'analyse en attente est reprise par la route interne ; le rapport s'affiche seul",
+      (await statusOf(second)).status === "completed",
+    );
+    const { data: snapshot } = await admin
+      .from("analysis_results")
+      .select("structured_result")
+      .eq("analysis_id", second)
+      .single();
+    check(
+      S,
+      "sans critères figés au lancement : verdict provisoire, jamais GO",
+      snapshot?.structured_result?.verdict?.provisional === true &&
+        snapshot?.structured_result?.verdict?.value !== "GO" &&
+        (await page.innerText("main")).includes("Verdict provisoire"),
+      JSON.stringify(snapshot?.structured_result?.verdict),
+    );
+  } else {
+    note(S, "WORKER_SECRET absent : reprise par la route interne non testée.");
+  }
+
+  // --- Quota et suppression ------------------------------------------------------------------
+  const { count: attempts } = await admin
+    .from("usage_events")
+    .select("*", { count: "exact", head: true })
+    .eq("user_id", owner.id)
+    .eq("event_type", "analysis_attempt");
+  const { count: quota } = await admin
+    .from("usage_events")
+    .select("*", { count: "exact", head: true })
+    .eq("user_id", owner.id)
+    .eq("event_type", "analysis_created");
+  check(
+    S,
+    "deux analyses décomptées (à l'extraction), une tentative journalisée par analyse",
+    quota === 2 && attempts === (WORKER_SECRET ? 2 : 1),
+    `${quota}/${attempts}`,
+  );
+
+  await page.goto(`${SITE}/analyses/${id}`);
+  await page.locator("[data-report]").waitFor();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.click('button:has-text("Supprimer définitivement")');
+  await page.waitForURL(`${SITE}/dashboard`);
+  const leftovers = await Promise.all(
+    ["analysis_results", "analysis_jobs", "document_pages"].map(
+      async (table) =>
+        (await admin.from(table).select("*", { count: "exact", head: true }).eq("analysis_id", id))
+          .count,
+    ),
+  );
+  const { data: gone } = await admin.from("analyses").select("id").eq("id", id).maybeSingle();
+  const { data: files } = await admin.storage.from(BUCKET).list(`${owner.id}/${id}`);
+  check(
+    S,
+    "suppression : analyse, résultat, traitements, pages et fichier supprimés",
+    gone === null && leftovers.every((n) => n === 0) && (files ?? []).length === 0,
+    JSON.stringify({ leftovers, files: (files ?? []).length }),
+  );
+  const { count: quotaAfter } = await admin
+    .from("usage_events")
+    .select("*", { count: "exact", head: true })
+    .eq("user_id", owner.id)
+    .eq("event_type", "analysis_created");
+  const { data: kept } = await admin.from("usage_events").select("*").eq("user_id", owner.id);
+  check(
+    S,
+    "la suppression ne rend pas d'analyse ; le journal restant ne contient aucun contenu",
+    quotaAfter === 2 && !/Valfictif|dossier-a|ISO 9001|pompage/.test(JSON.stringify(kept)),
+  );
+  const deletedView = await page.goto(`${SITE}/analyses/${id}`);
+  check(S, "analyse supprimée : page introuvable", deletedView?.status() === 404);
+  await removeUserFiles(owner.id);
+  await context.close();
+}
+
 async function cleanup() {
   if (createdObjects.size > 0) await admin.storage.from(BUCKET).remove([...createdObjects]);
   for (const id of createdUserIds) await admin.auth.admin.deleteUser(id);
@@ -1094,6 +1594,7 @@ try {
   const { address } = await accounts(browser);
   await smtp(browser);
   await documents(browser);
+  await analysis(browser);
   const context = await isolation(address);
   await storage(context);
   await deletion(context);
