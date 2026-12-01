@@ -301,6 +301,32 @@ export const fr = {
     extraction_failed: "L'extraction du texte a échoué. Vous pouvez relancer le traitement.",
     extraction_timeout:
       "L'extraction du texte a pris trop de temps. Vous pouvez relancer le traitement.",
+    analysis_not_ready: "Ce document n'est pas prêt à être analysé.",
+    max_runs_reached:
+      "Le nombre maximal d'analyses pour ce document est atteint. Envoyez-le de nouveau pour repartir de zéro.",
+    ai_not_configured:
+      "L'analyse IA n'est pas encore configurée sur ce service. Votre document est conservé.",
+    model_not_found:
+      "L'analyse IA est mal configurée (modèle indisponible). Votre document est conservé ; réessayez plus tard.",
+    ai_auth_failed:
+      "L'analyse IA est momentanément indisponible (accès refusé au service d'analyse). Votre document est conservé.",
+    ai_request_invalid:
+      "L'analyse n'a pas pu être lancée sur ce document. Votre document est conservé.",
+    ai_rate_limited:
+      "Le service d'analyse est très sollicité. Vous pouvez relancer l'analyse dans quelques minutes.",
+    ai_unavailable:
+      "Le service d'analyse est momentanément indisponible. Vous pouvez relancer l'analyse.",
+    ai_timeout: "L'analyse a pris trop de temps. Vous pouvez la relancer.",
+    model_refused:
+      "Le service d'analyse n'a pas pu traiter ce document. Vous pouvez le relire manuellement.",
+    model_output_invalid:
+      "L'analyse n'a pas produit de résultat exploitable. Vous pouvez la relancer.",
+    analysis_too_large:
+      "Ce document est trop volumineux pour être analysé en une fois. Envoyez la partie principale du dossier.",
+    analysis_budget_exceeded:
+      "L'analyse de ce document dépasse les limites prévues et a été interrompue.",
+    analysis_failed: "L'analyse a échoué. Vous pouvez la relancer.",
+    worker_unauthorized: "Demande refusée.",
   },
 } as const;
 

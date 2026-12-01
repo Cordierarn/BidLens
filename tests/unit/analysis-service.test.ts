@@ -11,7 +11,7 @@ import {
   type AnalysisDeps,
   type AnalysisLimits,
 } from "@/lib/analyses/service";
-import { isRetryable, quotaState } from "@/lib/analyses/types";
+import { canRelaunchAnalysis, isRetryable, quotaState } from "@/lib/analyses/types";
 import { extractDocument } from "@/lib/documents/extract";
 import { ExtractionTimeout } from "@/lib/documents/formats";
 import { AppError } from "@/lib/errors/app-error";
@@ -107,6 +107,8 @@ describe("création d'une analyse", () => {
     const { analysis } = await createAnalysis(deps, alice, { filename: "a.docx", sizeBytes: 10 });
     expect(Object.keys(analysis).sort()).toEqual(
       [
+        "canAnalyze",
+        "confidence",
         "createdAt",
         "error",
         "extractionVersion",
@@ -115,11 +117,13 @@ describe("création d'une analyse", () => {
         "locatorType",
         "originalFilename",
         "retryable",
+        "score",
         "segmentCount",
         "sizeBytes",
         "status",
         "title",
         "updatedAt",
+        "verdict",
       ].sort(),
     );
     expect(JSON.stringify(analysis)).not.toContain(alice);
@@ -519,18 +523,32 @@ describe("incidents de traitement et relance", () => {
     expect(view.retryable).toBe(false);
   });
 
-  it("isRetryable exige un échec passager, un fichier validé et des tentatives restantes", () => {
+  it("isRetryable exige un échec passager du traitement documentaire, un fichier validé et des tentatives restantes", () => {
     const base = {
       status: "failed" as const,
       error_code: "extraction_failed",
       attempt_count: 1,
       mime_type: "application/pdf",
+      page_count: null,
     };
     expect(isRetryable(base)).toBe(true);
     expect(isRetryable({ ...base, error_code: "pdf_no_text" })).toBe(false);
     expect(isRetryable({ ...base, mime_type: null })).toBe(false);
     expect(isRetryable({ ...base, attempt_count: ANALYSIS_MAX_ATTEMPTS })).toBe(false);
     expect(isRetryable({ ...base, status: "extracted" })).toBe(false);
+    // Texte déjà extrait : c'est l'analyse IA qui se relance, pas l'extraction.
+    expect(isRetryable({ ...base, error_code: "processing_timeout", page_count: 12 })).toBe(false);
+  });
+
+  it("canRelaunchAnalysis : analyse IA échouée, texte conservé, cause non définitive", () => {
+    const base = { status: "failed" as const, error_code: "ai_unavailable", page_count: 12 };
+    expect(canRelaunchAnalysis(base)).toBe(true);
+    expect(canRelaunchAnalysis({ ...base, error_code: "processing_timeout" })).toBe(true);
+    expect(canRelaunchAnalysis({ ...base, error_code: "model_not_found" })).toBe(true);
+    expect(canRelaunchAnalysis({ ...base, error_code: "analysis_too_large" })).toBe(false);
+    expect(canRelaunchAnalysis({ ...base, error_code: "model_refused" })).toBe(false);
+    expect(canRelaunchAnalysis({ ...base, page_count: null })).toBe(false);
+    expect(canRelaunchAnalysis({ ...base, status: "extracted" })).toBe(false);
   });
 });
 

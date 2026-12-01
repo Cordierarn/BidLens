@@ -17,6 +17,9 @@ export type AnalysisRow = {
   extraction_version: string | null;
   status: AnalysisStatus;
   error_code: string | null;
+  verdict: "GO" | "NO_GO" | "CLARIFY" | null;
+  score: number | null;
+  confidence: "low" | "medium" | "high" | null;
   attempt_count: number;
   processing_started_at: string | null;
   processing_heartbeat_at: string | null;
@@ -27,7 +30,8 @@ export type AnalysisRow = {
 
 export const ANALYSIS_COLUMNS =
   "id, user_id, title, original_filename, storage_path, mime_type, file_size_bytes, page_count, " +
-  "locator_type, extraction_version, status, error_code, attempt_count, processing_started_at, " +
+  "locator_type, extraction_version, status, error_code, verdict, score, confidence, attempt_count, " +
+  "processing_started_at, " +
   "processing_heartbeat_at, created_at, updated_at, failed_at";
 
 /**
@@ -41,15 +45,40 @@ export const RETRYABLE_ERROR_CODES: ReadonlySet<string> = new Set([
   "storage_unavailable",
 ]);
 
+/** Relance du traitement documentaire : l'échec précède la fin de l'extraction. */
 export function isRetryable(
-  row: Pick<AnalysisRow, "status" | "error_code" | "attempt_count" | "mime_type">,
+  row: Pick<AnalysisRow, "status" | "error_code" | "attempt_count" | "mime_type" | "page_count">,
 ): boolean {
   return (
     row.status === "failed" &&
     row.error_code !== null &&
     RETRYABLE_ERROR_CODES.has(row.error_code) &&
     row.mime_type !== null &&
+    row.page_count === null &&
     row.attempt_count < ANALYSIS_MAX_ATTEMPTS
+  );
+}
+
+/** Échecs de l'analyse IA après lesquels un nouveau lancement n'a aucune chance d'aboutir. */
+export const NON_RELAUNCHABLE_ERROR_CODES: ReadonlySet<string> = new Set([
+  "analysis_too_large",
+  "analysis_budget_exceeded",
+  "model_refused",
+  "max_runs_reached",
+]);
+
+/**
+ * Relance de l'analyse IA : le texte est déjà extrait, seule l'analyse a échoué. Le nombre de
+ * lancements est plafonné en base.
+ */
+export function canRelaunchAnalysis(
+  row: Pick<AnalysisRow, "status" | "error_code" | "page_count">,
+): boolean {
+  return (
+    row.status === "failed" &&
+    row.page_count !== null &&
+    row.error_code !== null &&
+    !NON_RELAUNCHABLE_ERROR_CODES.has(row.error_code)
   );
 }
 
@@ -66,6 +95,11 @@ export type AnalysisView = {
   extractionVersion: string | null;
   error: { code: string; message: string } | null;
   retryable: boolean;
+  /** L'analyse IA peut être lancée (document prêt) ou relancée (échec de l'analyse). */
+  canAnalyze: boolean;
+  verdict: "GO" | "NO_GO" | "CLARIFY" | null;
+  score: number | null;
+  confidence: "low" | "medium" | "high" | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -86,6 +120,10 @@ export function toAnalysisView(row: AnalysisRow): AnalysisView {
       ? { code: isErrorCode(code) ? code : "unexpected", message: userMessage(code) }
       : null,
     retryable: isRetryable(row),
+    canAnalyze: row.status === "extracted" || canRelaunchAnalysis(row),
+    verdict: row.verdict,
+    score: row.score,
+    confidence: row.confidence,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

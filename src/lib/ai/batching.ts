@@ -24,14 +24,13 @@ export class AnalysisTooLargeError extends Error {
   }
 }
 
-type BatchLimits = Pick<
-  typeof ANALYSIS_LIMITS,
-  | "targetBatchInputTokens"
-  | "maxCallInputTokens"
-  | "maxBatches"
-  | "maxTotalInputTokens"
-  | "estimatedCharsPerToken"
->;
+export type BatchLimits = {
+  targetBatchInputTokens: number;
+  maxCallInputTokens: number;
+  maxBatches: number;
+  maxTotalInputTokens: number;
+  estimatedCharsPerToken: number;
+};
 
 /** Estimation prudente du nombre de tokens d'un texte (le comptage exact est fait par l'API). */
 export function estimateTokens(
