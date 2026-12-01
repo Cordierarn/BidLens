@@ -1,0 +1,98 @@
+# Modèle de données
+
+Source : [supabase/migrations](../supabase/migrations). Toutes les dates sont en UTC.
+
+## Tables
+
+| Table              | Rôle                                                    | Clé                                       |
+| ------------------ | ------------------------------------------------------- | ----------------------------------------- |
+| `profiles`         | Un profil par compte (créé par trigger à l'inscription) | `id` = `auth.users.id`                    |
+| `company_criteria` | Critères internes facultatifs de Go/No-Go               | `user_id`                                 |
+| `analyses`         | Un dossier analysé : métadonnées, statut, verdict       | `id`                                      |
+| `document_pages`   | Texte extrait par page (PDF) ou section (DOCX)          | `id`, unique `(analysis_id, page_number)` |
+| `analysis_results` | Résultat structuré versionné                            | `analysis_id`                             |
+| `usage_events`     | Quota, coûts, prévention des abus                       | `id`                                      |
+
+Types énumérés : `analysis_status`, `analysis_verdict` (`GO`, `NO_GO`, `CLARIFY`),
+`confidence_level`, `source_locator_type` (`page`, `section`), `extraction_quality`,
+`usage_event_type`, `processing_strategy`.
+
+Versionnement : `analysis_results` porte `schema_version`, `prompt_version`,
+`scoring_version` et `model_name`.
+
+### Erreurs
+
+- `analyses.error_code` : code stable (`^[a-z][a-z0-9_]{2,63}$`), présent si et seulement si
+  le statut est `failed`.
+- `analyses.error_message_safe` : message optionnel destiné à l'utilisateur, 300 caractères
+  au plus, sur une ligne. Par défaut il reste vide et le message affiché vient du catalogue
+  applicatif à partir du code. Aucun message technique brut n'y est écrit.
+
+### Chemin de stockage
+
+`analyses.storage_path` doit commencer par `{user_id}/{analysis_id}/`, sans `..`, barre
+oblique inversée ni caractère de contrôle. Il est immuable après création.
+
+## Row Level Security
+
+RLS activée sur les six tables. Le rôle `anon` n'a aucun privilège.
+
+| Table              | `authenticated` (navigateur)                       | Politiques                                                                 |
+| ------------------ | -------------------------------------------------- | -------------------------------------------------------------------------- |
+| `profiles`         | Lecture ; mise à jour de `company_name` uniquement | `profiles_select_own`, `profiles_update_own`                               |
+| `company_criteria` | Lecture et écriture de sa ligne                    | `company_criteria_select_own`, `_insert_own`, `_update_own`, `_delete_own` |
+| `analyses`         | Lecture seule                                      | `analyses_select_own`                                                      |
+| `document_pages`   | Lecture seule, via l'analyse parente               | `document_pages_select_own`                                                |
+| `analysis_results` | Lecture seule, via l'analyse parente               | `analysis_results_select_own`                                              |
+| `usage_events`     | Lecture seule                                      | `usage_events_select_own`                                                  |
+
+Toutes les politiques comparent `auth.uid()` au propriétaire. Les privilèges sont posés
+explicitement (`revoke` puis `grant`) : le résultat ne dépend pas des privilèges par défaut du
+projet. Les fonctions internes ne sont exécutables ni par `anon` ni par `authenticated`, à
+l'exception de `text_array_within_limits`, requise par les contraintes de `company_criteria`.
+
+Le rôle `service_role` (serveur) contourne la RLS mais reste soumis aux contraintes et aux
+triggers.
+
+### Stockage
+
+Bucket `documents` privé, limité à 20 Mo et aux types PDF et DOCX. Aucune politique n'est
+créée sur `storage.objects` : le navigateur n'a aucun accès direct. Le téléversement (Phase 2)
+utilisera une URL d'envoi signée et temporaire, créée par le serveur pour un chemin imposé.
+
+## Suppressions en cascade
+
+Chaque cascade est couverte par un test (`tests/db/deletion.test.ts`).
+
+| Suppression de           | Entraîne la suppression de                                                       |
+| ------------------------ | -------------------------------------------------------------------------------- |
+| une analyse              | ses `document_pages`, son `analysis_results`                                     |
+| un compte (`auth.users`) | son profil, ses critères, ses analyses et leurs contenus, ses événements d'usage |
+
+Le fichier stocké n'est pas supprimé par la base : le serveur le supprimera avant la ligne
+(Phase 2).
+
+## Données conservées après la suppression d'une analyse
+
+Supprimer une analyse efface définitivement : le document, le texte extrait, le résultat, les
+citations, le titre, le nom de fichier d'origine et la copie des critères utilisée.
+
+**Seuls les événements d'usage sont conservés**, pour que supprimer un dossier ne rende pas de
+quota et pour suivre les coûts. Ils contiennent uniquement :
+
+| Donnée conservée                                      | Exemple                                 |
+| ----------------------------------------------------- | --------------------------------------- |
+| Identifiant du compte                                 | UUID                                    |
+| Identifiant opaque de l'analyse supprimée             | UUID, sans lien exploitable             |
+| Type d'événement, numéro de tentative, issue          | `analysis_attempt`, 1, `completed`      |
+| Code d'erreur stable                                  | `processing_timeout`                    |
+| Modèle, stratégie, nombre d'appels                    | identifiant du modèle, `single_call`, 2 |
+| Tokens en entrée et en sortie, durée, nombre de pages | entiers                                 |
+| Coût estimé et version de la grille tarifaire         | nombre, texte court                     |
+| Date de l'événement                                   | UTC                                     |
+
+Ils ne contiennent **aucun** texte extrait, nom de fichier, citation, contenu documentaire ni
+donnée métier. La table n'a ni colonne de texte libre non bornée ni colonne JSON (vérifié par
+un test).
+
+Les événements d'usage sont supprimés avec le compte.

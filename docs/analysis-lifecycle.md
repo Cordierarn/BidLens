@@ -1,0 +1,102 @@
+# Cycle de vie d'une analyse
+
+Phase 1 : **règles uniquement**. Aucun moteur de traitement n'est construit.
+
+Définitions : [src/lib/analysis/status.ts](../src/lib/analysis/status.ts) et le trigger
+`enforce_analysis_update`. Des tests vérifient que les deux restent identiques.
+
+## Statuts
+
+| Statut           | Signification                                         | Libellé affiché       |
+| ---------------- | ----------------------------------------------------- | --------------------- |
+| `pending_upload` | Analyse créée, fichier pas encore reçu ni validé      | En attente du fichier |
+| `uploaded`       | Fichier validé côté serveur, en attente de traitement | Document envoyé       |
+| `extracting`     | Extraction du texte en cours                          | Extraction en cours   |
+| `analyzing`      | Analyse IA en cours                                   | Analyse en cours      |
+| `completed`      | Résultat disponible                                   | Analyse terminée      |
+| `failed`         | Échec, avec code d'erreur stable                      | Analyse échouée       |
+
+`pending_upload` s'ajoute aux cinq états du cahier des charges : la ligne doit appartenir à
+l'utilisateur avant que l'autorisation d'envoi soit créée.
+
+## Transitions autorisées
+
+```
+pending_upload ──► uploaded ──► extracting ──► analyzing ──► completed
+      │               │             │              │
+      └───────────────┴─────────────┴──────────────┴──► failed ──► uploaded (relance)
+```
+
+Toute autre transition est refusée par la base, y compris pour le serveur. `completed` est
+terminal.
+
+Conditions vérifiées par la base :
+
+| Transition            | Condition                                                  |
+| --------------------- | ---------------------------------------------------------- |
+| → `uploaded`          | Type réel et taille du fichier renseignés                  |
+| `failed` → `uploaded` | Fichier précédemment validé, et tentatives restantes       |
+| → `analyzing`         | Nombre de pages et type de repère renseignés               |
+| → `completed`         | Verdict, score (0 à 100) et confiance renseignés           |
+| → `failed`            | Code d'erreur renseigné ; tout résultat partiel est effacé |
+
+Hors transition, ni le verdict, ni le score, ni l'erreur, ni les compteurs ne peuvent changer.
+Le propriétaire, l'identifiant, le chemin de stockage et la date de création sont immuables.
+
+## Dates et tentatives
+
+Gérées par la base, quelle que soit la valeur fournie par l'appelant.
+
+| Colonne                   | Renseignée                                                                      |
+| ------------------------- | ------------------------------------------------------------------------------- |
+| `created_at`              | À la création                                                                   |
+| `updated_at`              | À chaque modification                                                           |
+| `processing_started_at`   | À l'entrée en `extracting` ; effacée à la relance                               |
+| `processing_heartbeat_at` | À l'entrée en `extracting` et en `analyzing` ; modifiable pendant le traitement |
+| `completed_at`            | À l'entrée en `completed`                                                       |
+| `failed_at`               | À l'entrée en `failed` ; effacée à la relance                                   |
+| `attempt_count`           | +1 à chaque entrée en `extracting`                                              |
+
+Maximum : 3 tentatives par analyse (`analysis_max_attempts()` en SQL,
+`ANALYSIS_MAX_ATTEMPTS` en TypeScript).
+
+## Détection d'un traitement bloqué
+
+| Cas               | Règle                                                               | Effet                                           |
+| ----------------- | ------------------------------------------------------------------- | ----------------------------------------------- |
+| Traitement bloqué | `extracting` ou `analyzing` sans signe d'activité depuis 15 minutes | `failed`, code `processing_timeout`, relançable |
+| Envoi expiré      | `pending_upload` depuis plus de 2 heures                            | `failed`, code `upload_expired`, non relançable |
+
+Fonctions SQL `fail_stalled_analyses` et `fail_expired_uploads` (réservées au serveur,
+idempotentes) et fonction pure `detectStall`. **Rien ne les appelle encore** : le déclencheur
+fait partie de la stratégie à arrêter avant la Phase 3.
+
+## Règles d'idempotence
+
+1. L'identifiant de l'analyse et le chemin de stockage sont générés par le serveur.
+2. Une transition s'écrit toujours sous condition du statut attendu
+   (`update … where id = ? and status = ?`). Zéro ligne modifiée signifie qu'un autre
+   exécutant est passé : on abandonne sans erreur.
+3. Le compteur de tentatives n'est incrémenté que par la base.
+4. Une analyse ne consomme le quota qu'une fois (index unique sur l'événement
+   `analysis_created`).
+5. Une tentative n'est comptabilisée qu'une fois (index unique par analyse et numéro de
+   tentative).
+6. Un retraitement remplace les pages et le résultat, sans doublon (unicité par analyse et
+   page, clé primaire du résultat).
+7. Marquer un traitement bloqué deux fois est sans effet.
+
+## À arrêter avant la Phase 3
+
+Une machine à états, un polling et une route idempotente ne forment pas une file de traitement
+fiable. Une proposition précise sera soumise avant la Phase 3 sur :
+
+- le mécanisme qui démarre réellement le traitement ;
+- le comportement si le navigateur est fermé ;
+- les reprises après dépassement de durée ;
+- la prévention des traitements simultanés et le verrouillage atomique d'une analyse ;
+- le nombre maximal de tentatives ;
+- la gestion des traitements orphelins ;
+- les limites de durée de la plateforme retenue.
+
+Aucun traitement ne dépendra du maintien de la page ouverte.
