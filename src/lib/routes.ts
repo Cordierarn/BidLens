@@ -8,6 +8,7 @@ export const routes = {
   authConfirm: "/auth/confirm",
   dashboard: "/dashboard",
   newAnalysis: "/analyses/new",
+  criteria: "/settings/criteria",
 } as const;
 
 export function analysisPath(id: string): string {

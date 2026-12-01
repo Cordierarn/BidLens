@@ -3,6 +3,7 @@ import Link from "next/link";
 import { FolderOpen } from "lucide-react";
 import { StatusBadge } from "@/components/analyses/status-badge";
 import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ANALYSIS_COLUMNS, toAnalysisView, type AnalysisRow } from "@/lib/analyses/types";
@@ -17,8 +18,8 @@ export const metadata: Metadata = { title: fr.dashboard.title };
 type SearchParams = Promise<{ notice?: string | string[] }>;
 
 /**
- * Tableau de bord minimal (Phase 2) : liste des documents de l'utilisateur, lue avec sa
- * session (RLS). Verdicts, scores et présentation définitive arrivent en Phase 4.
+ * Tableau de bord minimal : liste des documents de l'utilisateur, lue avec sa session (RLS),
+ * avec le verdict et le score des analyses terminées.
  */
 export default async function DashboardPage({ searchParams }: { searchParams: SearchParams }) {
   const user = await requireUser();
@@ -80,8 +81,24 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
                       </time>
                     </p>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <StatusBadge status={analysis.status} />
+                  <div className="flex flex-wrap items-center gap-3">
+                    {analysis.status === "completed" && analysis.verdict ? (
+                      <Badge
+                        data-verdict={analysis.verdict}
+                        tone={
+                          analysis.verdict === "GO"
+                            ? "success"
+                            : analysis.verdict === "NO_GO"
+                              ? "danger"
+                              : "warning"
+                        }
+                      >
+                        {fr.verdict[analysis.verdict]}
+                        {analysis.score !== null ? ` · ${analysis.score}/100` : ""}
+                      </Badge>
+                    ) : (
+                      <StatusBadge status={analysis.status} />
+                    )}
                     <Link
                       href={analysisPath(analysis.id)}
                       className={buttonClasses({ variant: "secondary", size: "sm" })}

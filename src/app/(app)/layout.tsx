@@ -37,12 +37,18 @@ export default async function AppLayout({ children }: Readonly<{ children: React
         <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
           <div className="flex items-center gap-6">
             <Logo href={routes.dashboard} />
-            <nav aria-label={fr.nav.main} className="hidden sm:block">
+            <nav aria-label={fr.nav.main} className="hidden items-center gap-5 sm:flex">
               <Link
                 href={routes.dashboard}
                 className="text-sm font-medium text-muted-foreground hover:text-foreground"
               >
                 {fr.nav.dashboard}
+              </Link>
+              <Link
+                href={routes.criteria}
+                className="text-sm font-medium text-muted-foreground hover:text-foreground"
+              >
+                {fr.criteria.nav}
               </Link>
             </nav>
           </div>

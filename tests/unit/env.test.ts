@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   classifySupabaseKey,
+  parseAiModeEnv,
   parseAnalysisEnv,
   parseLimitsEnv,
   parsePublicEnv,
   parseServerEnv,
+  parseWorkerEnv,
   type EnvResult,
 } from "@/lib/env/parse";
 
@@ -224,5 +226,43 @@ describe("parseLimitsEnv", () => {
       expect(parseLimitsEnv({ MAX_UPLOAD_SIZE_MB: value }).ok, value).toBe(false);
     }
     expect(parseLimitsEnv({ FREE_ANALYSIS_LIMIT: "1001" }).ok).toBe(false);
+  });
+});
+
+describe("mode du moteur d'analyse et secret de la route interne", () => {
+  it("utilise le vrai modèle par défaut : le mode simulé doit être demandé explicitement", () => {
+    expect(parseAiModeEnv({})).toEqual({ ok: true, value: "anthropic" });
+    expect(parseAiModeEnv({ BIDLENS_AI_MODE: "anthropic" })).toEqual({
+      ok: true,
+      value: "anthropic",
+    });
+    expect(parseAiModeEnv({ BIDLENS_AI_MODE: "simulated" })).toEqual({
+      ok: true,
+      value: "simulated",
+    });
+  });
+
+  it("refuse toute autre valeur de mode plutôt que de retomber sur une valeur par défaut", () => {
+    expect(issuesOf(parseAiModeEnv({ BIDLENS_AI_MODE: "mock" }))[0]?.variable).toBe(
+      "BIDLENS_AI_MODE",
+    );
+    expect(issuesOf(parseAiModeEnv({ BIDLENS_AI_MODE: "SIMULATED" }))[0]?.problem).toBe("invalid");
+  });
+
+  it("exige un secret de traitement long, sans valeur d'exemple", () => {
+    expect(issuesOf(parseWorkerEnv({}))[0]).toMatchObject({
+      variable: "WORKER_SECRET",
+      problem: "missing",
+    });
+    expect(issuesOf(parseWorkerEnv({ WORKER_SECRET: "trop-court" }))[0]?.problem).toBe("invalid");
+    expect(
+      issuesOf(parseWorkerEnv({ WORKER_SECRET: "changeme-changeme-changeme-changeme" }))[0]
+        ?.problem,
+    ).toBe("invalid");
+    const secret = Buffer.from("secret-de-test-unitaire-suffisamment-long").toString("base64url");
+    expect(parseWorkerEnv({ WORKER_SECRET: secret })).toEqual({
+      ok: true,
+      value: { workerSecret: secret },
+    });
   });
 });

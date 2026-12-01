@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { LoaderCircle, RotateCw, Trash2 } from "lucide-react";
+import { LoaderCircle, Play, RotateCw, Trash2 } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   ApiError,
   confirmAnalysisRequest,
   deleteAnalysisRequest,
+  launchAnalysisRequest,
   retryAnalysisRequest,
 } from "@/lib/analyses/client";
 import type { AnalysisStatus } from "@/lib/analysis/status";
@@ -21,22 +22,27 @@ type Props = {
   analysisId: string;
   status: AnalysisStatus;
   retryable: boolean;
+  /** L'analyse IA peut être lancée (document prêt) ou relancée (échec de l'analyse). */
+  canAnalyze?: boolean;
 };
 
-export function AnalysisActions({ analysisId, status, retryable }: Props) {
+type Kind = "delete" | "retry" | "resume" | "analyze";
+
+export function AnalysisActions({ analysisId, status, retryable, canAnalyze = false }: Props) {
   const router = useRouter();
-  const [busy, setBusy] = useState<"delete" | "retry" | "resume" | null>(null);
+  const [busy, setBusy] = useState<Kind | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Tant qu'un traitement est en cours, la page se met à jour d'elle-même.
-  const inProgress = status === "extracting";
+  // Tant qu'un traitement est en cours, la page se met à jour d'elle-même. L'état affiché
+  // est relu en base : fermer puis rouvrir la page ne change rien au traitement.
+  const inProgress = status === "extracting" || status === "analyzing";
   useEffect(() => {
     if (!inProgress) return;
     const timer = setInterval(() => router.refresh(), 2500);
     return () => clearInterval(timer);
   }, [inProgress, router]);
 
-  const run = async (kind: "delete" | "retry" | "resume") => {
+  const run = async (kind: Kind) => {
     if (kind === "delete" && !window.confirm(t.deleteConfirm)) return;
     setBusy(kind);
     setError(null);
@@ -53,7 +59,8 @@ export function AnalysisActions({ analysisId, status, retryable }: Props) {
         router.refresh();
         return;
       }
-      if (kind === "retry") await retryAnalysisRequest(analysisId, fr.errors.unexpected);
+      if (kind === "analyze") await launchAnalysisRequest(analysisId, fr.errors.unexpected);
+      else if (kind === "retry") await retryAnalysisRequest(analysisId, fr.errors.unexpected);
       else await confirmAnalysisRequest(analysisId, fr.errors.unexpected);
       router.refresh();
     } catch (failure) {
@@ -69,6 +76,20 @@ export function AnalysisActions({ analysisId, status, retryable }: Props) {
     <div className="no-print flex flex-col gap-3">
       {error ? <Alert tone="danger">{error}</Alert> : null}
       <div className="flex flex-wrap gap-3">
+        {canAnalyze ? (
+          <Button onClick={() => run("analyze")} disabled={busy !== null} data-action="analyze">
+            {busy === "analyze" ? (
+              <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+            ) : (
+              <Play aria-hidden="true" className="size-4" />
+            )}
+            {busy === "analyze"
+              ? fr.report.launching
+              : status === "failed"
+                ? fr.report.relaunch
+                : fr.report.launch}
+          </Button>
+        ) : null}
         {canResume ? (
           <Button onClick={() => run("resume")} disabled={busy !== null}>
             {busy === "resume" ? (

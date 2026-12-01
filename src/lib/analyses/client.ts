@@ -56,6 +56,15 @@ export function retryAnalysisRequest(id: string, fallback: string) {
   );
 }
 
+/** Lance (ou relance) l'analyse IA : la réponse est immédiate, le traitement continue côté serveur. */
+export function launchAnalysisRequest(id: string, fallback: string) {
+  return call<{ analysis: AnalysisView; job: { id: string } }>(
+    `/api/analyses/${id}/analyze`,
+    { method: "POST" },
+    fallback,
+  );
+}
+
 export function getAnalysisRequest(id: string, fallback: string) {
   return call<{ analysis: AnalysisView }>(`/api/analyses/${id}`, { method: "GET" }, fallback);
 }

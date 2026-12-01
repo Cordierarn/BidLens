@@ -293,24 +293,20 @@ function simulateSynthesis(context: {
     headline: `[Résultat simulé, sans modèle] ${subject?.description ?? "Objet du dossier non identifié."}`,
     verdict_explanation: `[Simulation] Le calcul aboutit au verdict ${context.outcome.verdict} avec une couverture de ${context.outcome.coverage} %.`,
     questions: [
-      ...context.contradictions
-        .slice(0, 5)
-        .map((item) => ({
-          priority: "HIGH" as const,
-          question: item.question.slice(0, 500),
-          rationale: "Deux passages du document ne concordent pas.",
-          origin: "contradiction" as const,
-          fact_ids: [...item.fact_ids],
-        })),
-      ...context.missingInformation
-        .slice(0, 8)
-        .map((item) => ({
-          priority: item.critical ? ("CRITICAL" as const) : ("MEDIUM" as const),
-          question: `Pouvez-vous préciser : ${item.topic} ?`,
-          rationale: item.why_it_matters.slice(0, 500),
-          origin: "missing_information" as const,
-          fact_ids: [],
-        })),
+      ...context.contradictions.slice(0, 5).map((item) => ({
+        priority: "HIGH" as const,
+        question: item.question.slice(0, 500),
+        rationale: "Deux passages du document ne concordent pas.",
+        origin: "contradiction" as const,
+        fact_ids: [...item.fact_ids],
+      })),
+      ...context.missingInformation.slice(0, 8).map((item) => ({
+        priority: item.critical ? ("CRITICAL" as const) : ("MEDIUM" as const),
+        question: `Pouvez-vous préciser : ${item.topic} ?`,
+        rationale: item.why_it_matters.slice(0, 500),
+        origin: "missing_information" as const,
+        fact_ids: [],
+      })),
     ],
     response_plan: [
       {
