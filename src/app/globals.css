@@ -1,0 +1,121 @@
+@import "tailwindcss";
+
+/*
+ * Design system minimal BidLens.
+ * Palette : bleu nuit (structure), bleu électrique (action), neutres froids (surfaces).
+ * Les composants n'utilisent que ces jetons sémantiques ; le mode sombre suit le système.
+ */
+:root {
+  --background: #f6f7fb;
+  --surface: #ffffff;
+  --surface-muted: #eef1f7;
+  --foreground: #0d1830;
+  --muted-foreground: #4f5b76;
+  --border: #d9deea;
+  --border-strong: #b9c2d6;
+
+  --primary: #1d4fd8;
+  --primary-hover: #173fb0;
+  --primary-foreground: #ffffff;
+  --ring: #2f6bff;
+
+  --navy: #0b1530;
+  --navy-foreground: #e9eefb;
+  --navy-muted: #a9b6d6;
+
+  --success: #166534;
+  --success-soft: #e6f4ea;
+  --warning: #92400e;
+  --warning-soft: #fdf3dc;
+  --danger: #b42318;
+  --danger-soft: #fdecea;
+  --info: #1d4fd8;
+  --info-soft: #e8eeff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0a1122;
+    --surface: #111b33;
+    --surface-muted: #17233f;
+    --foreground: #e7ecf8;
+    --muted-foreground: #a3afc9;
+    --border: #25334f;
+    --border-strong: #3a4a6b;
+
+    --primary: #6f9bff;
+    --primary-hover: #8fb1ff;
+    --primary-foreground: #071027;
+    --ring: #8fb1ff;
+
+    --navy: #070d1c;
+    --navy-foreground: #e9eefb;
+    --navy-muted: #a9b6d6;
+
+    --success: #7ad79a;
+    --success-soft: #12301f;
+    --warning: #f5c16c;
+    --warning-soft: #33260c;
+    --danger: #ff9a8f;
+    --danger-soft: #3a1512;
+    --info: #9bb8ff;
+    --info-soft: #15244a;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-ring: var(--ring);
+  --color-navy: var(--navy);
+  --color-navy-foreground: var(--navy-foreground);
+  --color-navy-muted: var(--navy-muted);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  --radius-card: 0.75rem;
+  --radius-control: 0.5rem;
+}
+
+html {
+  color-scheme: light dark;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media print {
+  body {
+    background: #ffffff;
+    color: #000000;
+  }
+  .no-print {
+    display: none !important;
+  }
+}
