@@ -183,6 +183,10 @@ export const fr = {
     auth_link_invalid: "Ce lien est invalide ou a expiré. Demandez-en un nouveau.",
     auth_session_missing: "Votre session a expiré. Recommencez la procédure.",
     auth_signup_disabled: "Les inscriptions sont momentanément fermées.",
+    auth_email_invalid:
+      "Cette adresse email n'est pas acceptée. Utilisez une adresse professionnelle valide.",
+    auth_email_not_deliverable:
+      "L'email de confirmation ne peut pas être envoyé à cette adresse pour le moment. Réessayez plus tard.",
     auth_service_unavailable:
       "Le service d'authentification est momentanément indisponible. Réessayez dans quelques instants.",
     upload_expired:

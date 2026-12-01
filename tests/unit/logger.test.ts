@@ -24,6 +24,12 @@ describe("journalisation", () => {
     });
   });
 
+  it("masque les adresses email citées dans un message d'erreur", () => {
+    const error = new Error('Email address "marie@atelier-fictif.test" is invalid');
+    expect(describeError(error, true).errorMessage).toBe('Email address "<email>" is invalid');
+    expect(sanitizeMeta({ note: "contact: a.b@exemple.test" }).note).toBe("contact: <email>");
+  });
+
   it("n'inclut le message d'erreur que hors production", () => {
     const withMessage = describeError(new Error("message de développement"), true);
     expect(withMessage.errorMessage).toBe("message de développement");

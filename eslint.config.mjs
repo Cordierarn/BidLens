@@ -21,7 +21,7 @@ const eslintConfig = defineConfig([
     },
   },
   {
-    files: ["src/lib/env/**", "tests/**", "*.config.{ts,mjs,mts}"],
+    files: ["src/lib/env/**", "tests/**", "scripts/**", "*.config.{ts,mjs,mts}"],
     rules: { "no-restricted-properties": "off" },
   },
   globalIgnores([".next/**", "out/**", "build/**", "coverage/**", "next-env.d.ts"]),

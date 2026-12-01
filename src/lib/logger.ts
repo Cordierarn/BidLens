@@ -13,8 +13,12 @@ export type LogMeta = Record<string, LogValue>;
 
 const MAX_STRING_LENGTH = 200;
 
+const EMAIL_PATTERN = /[^\s"'<>@]+@[^\s"'<>@]+\.[^\s"'<>@]+/g;
+
+/** Tronque et masque toute adresse email : certains services les citent dans leurs erreurs. */
 function truncate(value: string): string {
-  return value.length > MAX_STRING_LENGTH ? `${value.slice(0, MAX_STRING_LENGTH)}…` : value;
+  const masked = value.replace(EMAIL_PATTERN, "<email>");
+  return masked.length > MAX_STRING_LENGTH ? `${masked.slice(0, MAX_STRING_LENGTH)}…` : masked;
 }
 
 /** Réduit une erreur à des champs non sensibles. Le message n'est conservé qu'hors production. */

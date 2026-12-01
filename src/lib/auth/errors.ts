@@ -15,6 +15,8 @@ const BY_CODE: Record<string, ErrorCode> = {
   bad_code_verifier: "auth_link_invalid",
   session_not_found: "auth_session_missing",
   session_expired: "auth_session_missing",
+  email_address_invalid: "auth_email_invalid",
+  email_address_not_authorized: "auth_email_not_deliverable",
   signup_disabled: "auth_signup_disabled",
   email_provider_disabled: "auth_signup_disabled",
 };

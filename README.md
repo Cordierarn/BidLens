@@ -24,9 +24,10 @@ Ce qui fonctionne aujourd'hui : création de compte, connexion, déconnexion, r�
 du mot de passe, protection des routes privées, base de données et politiques de sécurité.
 Aucun téléversement ni aucune analyse n'est encore possible.
 
-**Non vérifié à ce stade** : l'authentification et le stockage n'ont pas été testés contre un
-vrai projet Supabase (aucun projet n'est encore connecté). Voir
-[docs/supabase-setup.md](docs/supabase-setup.md), section « Recette après connexion ».
+**Vérifié sur le projet Supabase réel** : migrations, politiques RLS, authentification,
+stockage privé et suppression, par la recette automatisée `npm run recette:supabase`. Restent
+non vérifiés la réception réelle d'un email et les modèles d'emails personnalisés : voir
+[docs/supabase-setup.md](docs/supabase-setup.md).
 
 ## Prérequis
 

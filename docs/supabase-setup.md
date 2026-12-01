@@ -1,8 +1,9 @@
 # Configuration du projet Supabase
 
-> **État de vérification.** Les migrations et les politiques RLS sont testées sur un
-> PostgreSQL local. Rien de ce document n'a encore été exécuté contre un vrai projet Supabase :
-> suivez la [recette après connexion](#recette-après-connexion) pour le valider.
+> **État de vérification.** Les migrations sont appliquées au projet réel et la recette
+> automatisée (`npm run recette:supabase`) y passe intégralement : comptes, isolation entre
+> deux utilisateurs, stockage privé, suppression. Deux points restent non vérifiés : la
+> réception réelle d'un email et les modèles d'emails personnalisés (voir « Envoi des emails »).
 
 ## 1. Créer le projet
 
@@ -22,8 +23,12 @@ suivant.
 1. `20261201000100_initial_schema.sql`
 2. `20261201000200_rls_and_privileges.sql`
 3. `20261201000300_storage_documents_bucket.sql`
+4. `20261202000100_document_pipeline.sql`
 
-Ou avec la CLI Supabase (non testé dans ce dépôt) :
+Les quatre migrations du dépôt sont déjà appliquées au projet, et enregistrées dans
+`supabase_migrations.schema_migrations` pour que la CLI ne tente pas de les rejouer.
+
+Pour les suivantes, avec la CLI Supabase (commande non testée dans ce dépôt) :
 
 ```bash
 npx supabase login
@@ -66,8 +71,22 @@ a fait la demande et peuvent être consommés par les analyseurs de liens des me
 ### Envoi des emails
 
 Le fournisseur SMTP intégré de Supabase est **réservé aux essais** : son volume est très
-limité et ses conditions d'envoi sont restreintes. Avant toute ouverture publique, configurez
-un SMTP tiers dans **Authentication > Emails > SMTP Settings**. Ce point est hors code.
+limité (2 emails par heure sur ce projet) et ses conditions d'envoi sont restreintes. Avant
+toute ouverture publique, configurez un SMTP tiers dans
+**Authentication > Emails > SMTP Settings**. Ce point est hors code.
+
+**Constaté sur le projet réel** : sur l'offre gratuite, tant que le fournisseur d'emails par
+défaut est utilisé, Supabase **refuse toute modification des modèles d'emails** (objets
+compris). Les deux modèles du dépôt ne peuvent donc être installés qu'après la configuration
+d'un SMTP tiers. D'ici là :
+
+- les emails partent avec les modèles par défaut de Supabase, en anglais ;
+- leur lien passe par Supabase puis revient sur `/auth/confirm?code=…`, que l'application
+  sait traiter, mais uniquement dans le navigateur qui a fait la demande ;
+- ce lien peut être consommé par un analyseur de liens de messagerie avant l'utilisateur.
+
+Les adresses de domaines non valides (par exemple `.test`) sont refusées à l'inscription par
+Supabase ; l'application affiche alors « Cette adresse email n'est pas acceptée ».
 
 ## 4. Stockage
 
@@ -91,9 +110,28 @@ Dans **Project Settings > API** (ou **API Keys**), copiez dans `.env.local` :
 
 Ne collez jamais ces clés dans une conversation, un ticket ou un commit.
 
-## Recette après connexion
+## Recette automatisée
 
-À dérouler une fois le projet connecté. Cochez chaque point.
+```bash
+npm run dev
+```
+
+```bash
+npm run recette:supabase
+```
+
+Le script [scripts/supabase-recette.mjs](../scripts/supabase-recette.mjs) crée des comptes de
+test (`@bidlens-recette.test`), déroule les parcours dans un navigateur et interroge l'API avec
+de vrais jetons, puis supprime tout ce qu'il a créé. Les liens de confirmation sont obtenus par
+l'API d'administration : il n'envoie aucun email. Il exige `.env.local` complet, dont
+`SUPABASE_SECRET_KEY`, et Playwright.
+
+Dernière exécution sur le projet réel : 54 contrôles réussis sur 54.
+
+## Recette manuelle
+
+Les points ci-dessous sont couverts par le script, à l'exception de la réception réelle d'un
+email. À dérouler à la main après la configuration d'un SMTP tiers.
 
 **Comptes**
 

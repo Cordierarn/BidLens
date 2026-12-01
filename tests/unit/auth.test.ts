@@ -29,6 +29,11 @@ describe("mapAuthError", () => {
     );
     expect(mapAuthError({ code: "otp_expired" })).toBe("auth_link_invalid");
     expect(mapAuthError({ code: "signup_disabled" })).toBe("auth_signup_disabled");
+    // Codes observés sur le vrai projet Supabase (recette réelle).
+    expect(mapAuthError({ code: "email_address_invalid", status: 400 })).toBe("auth_email_invalid");
+    expect(mapAuthError({ code: "email_address_not_authorized" })).toBe(
+      "auth_email_not_deliverable",
+    );
   });
 
   it("se rabat sur le statut ou le type d'erreur", () => {
