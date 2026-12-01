@@ -12,6 +12,20 @@ export class AnalysisBudgetError extends Error {
   }
 }
 
+/**
+ * Le modèle configuré n'est plus celui avec lequel l'analyse a commencé. On ne poursuit jamais
+ * une analyse avec un autre modèle : le résultat doit provenir d'un seul modèle, enregistré.
+ */
+export class ModelChangedError extends Error {
+  constructor(
+    readonly started: string,
+    readonly configured: string,
+  ) {
+    super("analysis_model_changed");
+    this.name = "ModelChangedError";
+  }
+}
+
 export type Failure = {
   /** Code stable enregistré sur le job et l'analyse. */
   code: ErrorCode;
@@ -47,6 +61,9 @@ export function classifyFailure(error: unknown): Failure {
   }
   if (error instanceof AnalysisBudgetError) {
     return { code: "analysis_budget_exceeded", retryable: false, retryAfterMs: null, usage: null };
+  }
+  if (error instanceof ModelChangedError) {
+    return { code: "model_changed", retryable: false, retryAfterMs: null, usage: null };
   }
   if (error instanceof ConfigError) {
     return { code: "ai_not_configured", retryable: false, retryAfterMs: null, usage: null };

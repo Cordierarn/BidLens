@@ -24,6 +24,17 @@ describe("journalisation", () => {
     });
   });
 
+  it("ne retient de l'erreur d'origine que son code, jamais son message ni ses détails", () => {
+    const cause = {
+      code: "23514",
+      message: "violates check constraint",
+      details: "Failing row contains (contenu du document)",
+    };
+    const error = new Error("queue_error:finalize_analysis_job", { cause });
+    expect(describeError(error, false)).toEqual({ errorName: "Error", causeCode: "23514" });
+    expect(JSON.stringify(describeError(error, true))).not.toContain("contenu du document");
+  });
+
   it("masque les adresses email citées dans un message d'erreur", () => {
     const error = new Error('Email address "marie@atelier-fictif.test" is invalid');
     expect(describeError(error, true).errorMessage).toBe('Email address "<email>" is invalid');

@@ -31,7 +31,7 @@ import {
   type StepRecord,
 } from "./queue";
 import { buildResult, type AnalysisResult } from "./result";
-import { AnalysisBudgetError } from "./retry";
+import { AnalysisBudgetError, ModelChangedError } from "./retry";
 import {
   ConsolidationOutput,
   EvaluationOutput,
@@ -217,8 +217,14 @@ export async function executeStep(
     } satisfies PrepareOutput);
   }
 
+  // Reprise après interruption : toutes les étapes d'une analyse utilisent le même modèle.
+  const prepared = output<PrepareOutput>(state, "prepare");
+  if (prepared.model !== deps.llm.modelName || prepared.simulated !== deps.llm.simulated) {
+    throw new ModelChangedError(prepared.model, deps.llm.modelName);
+  }
+
   if (step.key.startsWith("extract:")) {
-    const { plan } = output<PrepareOutput>(state, "prepare");
+    const { plan } = prepared;
     const batch = plan.batches.find((item) => `extract:${item.index}` === step.key);
     if (!batch) throw new Error(`lot inconnu : ${step.key}`);
     const segments = segmentsOfBatch(context.segments, batch);
@@ -423,7 +429,10 @@ export function buildFinalization(
     byStep[record.key] = record.metrics.duration_ms;
   }
   const cost = estimateCost(prepare.model, usage);
-  const wallClock = job.started_at ? now.getTime() - new Date(job.started_at).getTime() : null;
+  // Jamais négatif, même si l'horloge du serveur et celle de la base sont légèrement décalées.
+  const wallClock = job.started_at
+    ? Math.max(0, now.getTime() - new Date(job.started_at).getTime())
+    : null;
 
   const metrics: AnalysisMetrics = {
     model: prepare.model,

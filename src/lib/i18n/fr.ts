@@ -522,6 +522,8 @@ export const fr = {
       "Le nombre maximal d'analyses pour ce document est atteint. Envoyez-le de nouveau pour repartir de zéro.",
     ai_not_configured:
       "L'analyse IA n'est pas encore configurée sur ce service. Votre document est conservé.",
+    model_changed:
+      "La configuration du moteur d'analyse a changé pendant le traitement. Relancez l'analyse.",
     model_not_found:
       "L'analyse IA est mal configurée (modèle indisponible). Votre document est conservé ; réessayez plus tard.",
     ai_auth_failed:

@@ -33,6 +33,13 @@ export function describeError(error: unknown, includeMessage: boolean): LogMeta 
   if (includeMessage && typeof record.message === "string") {
     meta.errorMessage = truncate(record.message);
   }
+  // Code de l'erreur d'origine (par exemple un code PostgreSQL) : utile au diagnostic et sans
+  // donnée. Son message et ses détails, qui peuvent citer des valeurs, ne sont pas journalisés.
+  const cause = record.cause;
+  if (typeof cause === "object" && cause !== null) {
+    const code = (cause as Record<string, unknown>).code;
+    if (typeof code === "string") meta.causeCode = truncate(code);
+  }
   return meta;
 }
 

@@ -220,6 +220,30 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+describe("un seul modèle par analyse", () => {
+  it("refuse de poursuivre avec un autre modèle que celui qui a commencé l'analyse", async () => {
+    const userId = setup();
+    const jobId = await launch(userId);
+    // Première invocation interrompue juste après la préparation.
+    await runWorker(deps({ config: { ...FAST, invocationBudgetMs: 0 } }), { jobId });
+    queue.steps.set(jobId, (queue.steps.get(jobId) ?? []).slice(0, 1));
+    expect(queue.steps.get(jobId)?.[0]?.key).toBe("prepare");
+
+    const other = new ScriptedLlm(SCRIPT, "autre-modele");
+    const report = await runWorker(deps({ llm: other }), { jobId });
+
+    expect(report.jobs.at(-1)?.outcome).toBe("failed");
+    expect(other.calls).toEqual([]);
+    expect(queue.jobs.get(jobId)).toMatchObject({ status: "failed", error_code: "model_changed" });
+    expect(queue.analyses.get("analyse-1")).toMatchObject({
+      status: "failed",
+      error_code: "model_changed",
+    });
+    expect(queue.finalized.size).toBe(0);
+    expect(fr.errors.model_changed).toMatch(/Relancez/);
+  });
+});
+
 describe("ordre des étapes", () => {
   const record = (key: string, output: object = {}): [string, StepRecord] => [
     key,
@@ -366,6 +390,19 @@ describe("analyse complète", () => {
       expect(call.user).not.toContain("<document_segment");
     }
     expect(llm.calls[2]?.user).toContain("<criteres_entreprise>");
+  });
+
+  it("n'enregistre jamais une durée négative, même si les horloges sont décalées", async () => {
+    const userId = setup();
+    const jobId = await launch(userId);
+    // Horloge de l'application en retard d'une heure sur celle de la file.
+    const late = new Date(queue.now - 3_600_000);
+    await runWorker(deps({ now: () => late }), { jobId });
+    const payload = queue.finalized.get("analyse-1")!;
+    expect(
+      (payload.metrics as { duration_ms: { wall_clock: number } }).duration_ms.wall_clock,
+    ).toBe(0);
+    expect((payload.usage as { duration_ms: number }).duration_ms).toBe(0);
   });
 
   it("mesure les appels, les tokens, la durée par étape et le coût", async () => {
