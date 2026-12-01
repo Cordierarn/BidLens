@@ -124,10 +124,89 @@ export const fr = {
     title: "Tableau de bord",
     signedInAs: "Connecté en tant que",
     newAnalysis: "Nouvelle analyse",
-    newAnalysisSoon: "Disponible à la prochaine étape",
-    emptyTitle: "Aucune analyse pour le moment",
+    emptyTitle: "Aucun document pour le moment",
     emptyBody:
-      "Le téléversement et l'analyse de documents ne sont pas encore activés dans cette version. Votre compte et votre espace privé sont prêts.",
+      "Envoyez un premier dossier pour vérifier sa réception et l'extraction de son texte. L'analyse IA arrivera dans une prochaine version.",
+  },
+  analyses: {
+    newTitle: "Nouvelle analyse",
+    newIntro:
+      "Envoyez le document principal du dossier. Il est stocké dans un espace privé et peut être supprimé à tout moment.",
+    formats: "PDF texte ou DOCX",
+    dropHint: "Déposez votre fichier ici",
+    browse: "ou choisissez un fichier",
+    selected: "Fichier sélectionné",
+    start: "Envoyer le document",
+    change: "Choisir un autre fichier",
+    restart: "Recommencer",
+    cancelUpload: "Annuler l'envoi",
+    quotaRemaining: "analyses gratuites restantes",
+    quotaExhausted:
+      "Vous avez utilisé toutes vos analyses gratuites. La suppression d'un dossier ne rend pas d'analyse.",
+    quotaRule:
+      "Une analyse n'est décomptée que lorsqu'un document valide et exploitable a été reçu. Un fichier refusé ne compte pas.",
+    steps: {
+      preparing: "Préparation de l'envoi",
+      uploading: "Envoi du document",
+      validating: "Vérification du fichier",
+      extracting: "Extraction du texte",
+      done: "Document prêt",
+    },
+    uploadFailed: "L'envoi du document a échoué. Vérifiez votre connexion, puis recommencez.",
+    uploadCancelled: "L'envoi a été annulé.",
+    clientErrors: {
+      extension: "Seuls les fichiers .pdf et .docx sont acceptés.",
+      empty: "Ce fichier est vide.",
+      tooLarge: "Ce fichier dépasse la taille maximale autorisée.",
+      multiple: "Un seul document par analyse.",
+    },
+    technical: {
+      title: "Contrôle du document",
+      notice:
+        "Écran technique provisoire : il permet de vérifier que le document a été correctement reçu et extrait. L'analyse IA n'est pas encore disponible et aucun résultat Go/No-Go n'est produit.",
+      document: "Document",
+      format: "Format",
+      size: "Taille",
+      received: "Reçu le",
+      status: "État",
+      pages: "Pages",
+      sections: "Sections",
+      quality: "Qualité d'extraction",
+      extractionVersion: "Version d'extraction",
+      previewTitle: "Aperçu des premiers segments",
+      previewEmpty: "Aucun texte extrait sur ce segment.",
+      page: "Page",
+      section: "Section",
+      sectionNote:
+        "Un document Word n'a pas de pagination fixe : il est découpé en sections numérotées, qui servent de repères à la place des pages.",
+      truncated: "Aperçu tronqué.",
+      warningPartial: "segments contiennent peu ou pas de texte exploitable.",
+    },
+    quality: {
+      good: "Bonne",
+      partial: "Partielle",
+      poor: "Médiocre",
+      empty: "Vide",
+    },
+    actions: {
+      delete: "Supprimer définitivement",
+      deleting: "Suppression…",
+      deleteConfirm:
+        "Supprimer définitivement ce document et toutes les données extraites ? Cette action est irréversible et ne rend pas d'analyse gratuite.",
+      retry: "Relancer le traitement",
+      retrying: "Relance…",
+      resume: "Reprendre le traitement",
+      backToDashboard: "Retour au tableau de bord",
+      newAnalysis: "Nouvelle analyse",
+    },
+    pendingUpload:
+      "L'envoi de ce document n'a pas été finalisé. Si le fichier a bien été transmis, reprenez le traitement ; sinon supprimez cette analyse et recommencez.",
+    inProgress:
+      "Le traitement de ce document est en cours. Cette page se met à jour automatiquement.",
+    failedTitle: "Le document n'a pas pu être traité",
+    fileRemoved: "Le fichier a été supprimé de notre stockage.",
+    listTitle: "Vos documents",
+    open: "Ouvrir",
   },
   analysisStatus: {
     pending_upload: "En attente du fichier",
@@ -192,6 +271,36 @@ export const fr = {
     upload_expired:
       "Le fichier n'a pas été reçu dans le délai imparti. Créez une nouvelle analyse.",
     processing_timeout: "Le traitement a été interrompu. Vous pouvez relancer l'analyse.",
+    unauthenticated: "Votre session a expiré. Reconnectez-vous.",
+    invalid_request: "La demande est invalide.",
+    forbidden_origin: "Demande refusée.",
+    rate_limited: "Trop de demandes en peu de temps. Patientez quelques minutes.",
+    quota_exceeded: "Vous avez utilisé toutes vos analyses gratuites.",
+    too_many_pending:
+      "Trop d'envois sont en cours. Terminez-les ou supprimez-les avant d'en créer un nouveau.",
+    storage_unavailable:
+      "Le service de stockage est momentanément indisponible. Réessayez dans quelques instants.",
+    analysis_not_found: "Cette analyse est introuvable.",
+    retry_not_allowed: "Cette analyse ne peut pas être relancée.",
+    file_missing: "Le fichier n'a pas été reçu. Recommencez l'envoi.",
+    file_empty: "Le fichier est vide.",
+    file_too_large: "Le fichier dépasse la taille maximale autorisée.",
+    file_type_invalid:
+      "Ce fichier n'est pas un PDF ou un DOCX valide. Les anciens formats (.doc) et les fichiers renommés ne sont pas pris en charge.",
+    file_corrupted:
+      "Le fichier est corrompu ou illisible. Réexportez-le depuis son logiciel d'origine, puis réessayez.",
+    file_protected:
+      "Le fichier est protégé par un mot de passe. Retirez la protection, puis réessayez.",
+    docx_macros_not_allowed:
+      "Les documents Word contenant des macros ne sont pas acceptés. Enregistrez-le au format .docx sans macro.",
+    pdf_no_text:
+      "Ce PDF semble être constitué principalement d'images ou ne contient pas suffisamment de texte exploitable. L'OCR n'est pas encore disponible.",
+    document_empty: "Le document ne contient pas de texte exploitable.",
+    document_too_long:
+      "Le document est trop volumineux pour être traité (nombre de pages ou volume de texte).",
+    extraction_failed: "L'extraction du texte a échoué. Vous pouvez relancer le traitement.",
+    extraction_timeout:
+      "L'extraction du texte a pris trop de temps. Vous pouvez relancer le traitement.",
   },
 } as const;
 

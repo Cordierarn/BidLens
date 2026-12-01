@@ -19,6 +19,10 @@ export function getLimits() {
     processingStallTimeoutMs: 15 * 60 * 1000,
     /** Délai pour recevoir un fichier valide après création de l'analyse. */
     pendingUploadTimeoutMs: 2 * 60 * 60 * 1000,
+    /** Analyses simultanément en attente d'envoi ou en cours de traitement, par compte. */
+    maxInFlightAnalyses: 3,
+    /** Créations d'analyses par heure et par compte (protection contre les envois abusifs). */
+    maxCreationsPerHour: 20,
   } as const;
 }
 

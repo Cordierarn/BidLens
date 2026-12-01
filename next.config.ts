@@ -12,6 +12,8 @@ const nextConfig: NextConfig = {
   // requête, sans cache de données dérivées de la session (voir docs/architecture.md).
   cacheComponents: false,
   poweredByHeader: false,
+  // Bibliothèques d'extraction chargées telles quelles par Node, sans regroupement.
+  serverExternalPackages: ["unpdf", "mammoth"],
   turbopack: {
     rules: {
       "*.css": {

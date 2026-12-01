@@ -7,7 +7,12 @@ export const routes = {
   resetPassword: "/reset-password",
   authConfirm: "/auth/confirm",
   dashboard: "/dashboard",
+  newAnalysis: "/analyses/new",
 } as const;
+
+export function analysisPath(id: string): string {
+  return `/analyses/${id}`;
+}
 
 /** Espaces privés : toute route sous ces préfixes exige une session. */
 export const PROTECTED_PREFIXES = ["/dashboard", "/analyses", "/settings"] as const;

@@ -344,3 +344,21 @@ describe("détection des traitements bloqués", () => {
     expect((await readAnalysis(recent.id)).status).toBe("pending_upload");
   });
 });
+
+describe("idempotence de la création", () => {
+  it("refuse deux analyses en attente d'envoi pour le même fichier d'un même compte", async () => {
+    const first = await createAnalysis(userId, { filename: "meme-fichier.pdf" });
+    await expect(createAnalysis(userId, { filename: "meme-fichier.pdf" })).rejects.toMatchObject({
+      code: "23505",
+    });
+
+    // Un autre compte, ou un autre fichier, n'est pas concerné.
+    const other = await createUser();
+    await expect(createAnalysis(other.id, { filename: "meme-fichier.pdf" })).resolves.toBeDefined();
+    await expect(createAnalysis(userId, { filename: "autre-fichier.pdf" })).resolves.toBeDefined();
+
+    // Une fois le fichier reçu, le même nom peut servir à une nouvelle analyse.
+    await advanceAnalysis(first.id, "uploaded");
+    await expect(createAnalysis(userId, { filename: "meme-fichier.pdf" })).resolves.toBeDefined();
+  });
+});

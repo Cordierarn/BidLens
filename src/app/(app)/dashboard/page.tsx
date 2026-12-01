@@ -1,22 +1,36 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { FolderOpen } from "lucide-react";
+import { StatusBadge } from "@/components/analyses/status-badge";
 import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { buttonClasses } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ANALYSIS_COLUMNS, toAnalysisView, type AnalysisRow } from "@/lib/analyses/types";
 import { requireUser } from "@/lib/auth/session";
+import { formatDateTimeFr, toUtcIso } from "@/lib/format/date";
 import { fr } from "@/lib/i18n/fr";
+import { analysisPath, routes } from "@/lib/routes";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: fr.dashboard.title };
 
 type SearchParams = Promise<{ notice?: string | string[] }>;
 
 /**
- * Tableau de bord provisoire (Phase 1) : prouve l'accès authentifié à l'espace privé.
- * La liste des analyses et le bouton « Nouvelle analyse » arrivent en Phases 2 et 4.
+ * Tableau de bord minimal (Phase 2) : liste des documents de l'utilisateur, lue avec sa
+ * session (RLS). Verdicts, scores et présentation définitive arrivent en Phase 4.
  */
 export default async function DashboardPage({ searchParams }: { searchParams: SearchParams }) {
   const user = await requireUser();
   const { notice } = await searchParams;
+
+  const supabase = await createSupabaseServerClient();
+  const { data } = await supabase
+    .from("analyses")
+    .select(ANALYSIS_COLUMNS)
+    .order("created_at", { ascending: false })
+    .limit(50);
+  const analyses = ((data ?? []) as unknown as AnalysisRow[]).map(toAnalysisView);
 
   return (
     <div className="flex flex-col gap-6">
@@ -31,16 +45,56 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
             {fr.dashboard.signedInAs} {user.email}
           </p>
         </div>
-        <Button disabled title={fr.dashboard.newAnalysisSoon}>
+        <Link href={routes.newAnalysis} className={buttonClasses()}>
           {fr.dashboard.newAnalysis}
-        </Button>
+        </Link>
       </div>
 
-      <Card className="flex flex-col items-center gap-3 py-14 text-center">
-        <FolderOpen aria-hidden="true" className="size-10 text-muted-foreground" />
-        <h2 className="text-lg font-semibold">{fr.dashboard.emptyTitle}</h2>
-        <p className="max-w-md text-sm leading-6 text-muted-foreground">{fr.dashboard.emptyBody}</p>
-      </Card>
+      {analyses.length === 0 ? (
+        <Card className="flex flex-col items-center gap-3 py-14 text-center">
+          <FolderOpen aria-hidden="true" className="size-10 text-muted-foreground" />
+          <h2 className="text-lg font-semibold">{fr.dashboard.emptyTitle}</h2>
+          <p className="max-w-md text-sm leading-6 text-muted-foreground">
+            {fr.dashboard.emptyBody}
+          </p>
+        </Card>
+      ) : (
+        <section aria-labelledby="documents">
+          <h2 id="documents" className="sr-only">
+            {fr.analyses.listTitle}
+          </h2>
+          <ul className="flex flex-col gap-3">
+            {analyses.map((analysis) => (
+              <li key={analysis.id}>
+                <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
+                  <div className="min-w-0">
+                    <Link
+                      href={analysisPath(analysis.id)}
+                      className="block truncate font-medium hover:underline"
+                    >
+                      {analysis.title}
+                    </Link>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      <time dateTime={toUtcIso(analysis.createdAt) ?? undefined}>
+                        {formatDateTimeFr(analysis.createdAt)}
+                      </time>
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <StatusBadge status={analysis.status} />
+                    <Link
+                      href={analysisPath(analysis.id)}
+                      className={buttonClasses({ variant: "secondary", size: "sm" })}
+                    >
+                      {fr.analyses.open}
+                    </Link>
+                  </div>
+                </Card>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

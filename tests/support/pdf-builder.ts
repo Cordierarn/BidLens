@@ -9,8 +9,28 @@ export type PdfPageSpec =
   /** Page ne contenant qu'une image (simule une page scannée, sans couche de texte). */
   | { kind: "image" };
 
+/** Caractères typographiques absents du Latin-1 mais présents dans l'encodage WinAnsi des PDF. */
+const WIN_ANSI: Record<string, number> = {
+  "€": 0x80,
+  "…": 0x85,
+  "‘": 0x91,
+  "’": 0x92,
+  "“": 0x93,
+  "”": 0x94,
+  "–": 0x96,
+  "—": 0x97,
+  œ: 0x9c,
+};
+
+function toWinAnsi(text: string): string {
+  return Array.from(text, (character) => {
+    const code = WIN_ANSI[character];
+    return code === undefined ? character : String.fromCharCode(code);
+  }).join("");
+}
+
 function escapePdfString(text: string): string {
-  return text.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+  return toWinAnsi(text).replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
 }
 
 function contentStream(page: PdfPageSpec): string {
