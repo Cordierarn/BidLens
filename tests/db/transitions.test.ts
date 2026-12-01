@@ -309,8 +309,9 @@ describe("détection des traitements bloqués", () => {
     });
 
   it("marque en échec un traitement sans activité depuis plus longtemps que le délai", async () => {
+    // Seule l'extraction est concernée : la phase d'analyse IA est gouvernée par les baux des jobs.
     const stalled = await createAnalysis(userId);
-    await advanceAnalysis(stalled.id, "analyzing");
+    await advanceAnalysis(stalled.id, "extracting");
     await backdate(stalled.id, "processing_heartbeat_at", 30);
 
     const active = await createAnalysis(userId);

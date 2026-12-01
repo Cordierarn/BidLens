@@ -1,7 +1,10 @@
 import "server-only";
 import { ConfigError } from "@/lib/errors/app-error";
 import {
+  parseAiModeEnv,
   parseAnalysisEnv,
+  parseWorkerEnv,
+  type AiMode,
   parseLimitsEnv,
   parseServerEnv,
   type AnalysisEnv,
@@ -72,4 +75,12 @@ export function requireLimitsEnv(): LimitsEnv {
 export function readCoreConfigIssues(): EnvIssue[] {
   const publicEnv = readPublicEnv();
   return publicEnv.ok ? [] : publicEnv.issues;
+}
+
+export function readAiMode(): EnvResult<AiMode> {
+  return parseAiModeEnv({ BIDLENS_AI_MODE: process.env.BIDLENS_AI_MODE });
+}
+
+export function readWorkerEnv(): EnvResult<{ workerSecret: string }> {
+  return parseWorkerEnv({ WORKER_SECRET: process.env.WORKER_SECRET });
 }

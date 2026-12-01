@@ -274,3 +274,32 @@ export function parseLimitsEnv(raw: RawEnv): EnvResult<LimitsEnv> {
   if (issues.length > 0) return { ok: false, issues };
   return { ok: true, value: { maxUploadSizeMb: upload.value, freeAnalysisLimit: free.value } };
 }
+
+export type AiMode = "anthropic" | "simulated";
+
+/**
+ * Mode du moteur d'analyse. `anthropic` (défaut) : modèle réel. `simulated` : client de
+ * développement sans modèle, refusé en production par le code appelant.
+ */
+export function parseAiModeEnv(raw: RawEnv): EnvResult<AiMode> {
+  const value = read(raw, "BIDLENS_AI_MODE");
+  if (value === undefined || value === "anthropic") return { ok: true, value: "anthropic" };
+  if (value === "simulated") return { ok: true, value: "simulated" };
+  return {
+    ok: false,
+    issues: [invalid("BIDLENS_AI_MODE", "valeurs acceptées : anthropic, simulated")],
+  };
+}
+
+/** Secret partagé protégeant la route interne de traitement des analyses. */
+export function parseWorkerEnv(raw: RawEnv): EnvResult<{ workerSecret: string }> {
+  const secret = read(raw, "WORKER_SECRET");
+  if (!secret) return { ok: false, issues: [missing("WORKER_SECRET")] };
+  if (looksLikePlaceholder(secret) || secret.length < 32) {
+    return {
+      ok: false,
+      issues: [invalid("WORKER_SECRET", "au moins 32 caractères aléatoires, sans espace")],
+    };
+  }
+  return { ok: true, value: { workerSecret: secret } };
+}
