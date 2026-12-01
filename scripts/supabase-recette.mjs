@@ -14,6 +14,7 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
+import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 
 const require = createRequire(import.meta.url);
@@ -284,6 +285,464 @@ async function smtp(browser) {
   await context.close();
 }
 
+async function confirmedUser(label) {
+  const address = email(label);
+  const { data, error } = await admin.auth.admin.createUser({
+    email: address,
+    password: PASSWORD,
+    email_confirm: true,
+  });
+  if (error) throw new Error(`création ${label} : ${error.message}`);
+  createdUserIds.add(data.user.id);
+  return { id: data.user.id, address };
+}
+
+async function loginInBrowser(context, address) {
+  const page = await context.newPage();
+  await page.goto(`${SITE}/login`);
+  await page.fill("#email", address);
+  await page.fill("#password", PASSWORD);
+  await page.click("button[type=submit]");
+  await page.waitForURL(`${SITE}/dashboard`);
+  return page;
+}
+
+async function removeUserFiles(userId) {
+  const { data: folders } = await admin.storage.from(BUCKET).list(userId, { limit: 1000 });
+  for (const folder of folders ?? []) {
+    const prefix = `${userId}/${folder.name}`;
+    const { data: files } = await admin.storage.from(BUCKET).list(prefix);
+    const paths = (files ?? []).map((file) => `${prefix}/${file.name}`);
+    if (paths.length > 0) await admin.storage.from(BUCKET).remove(paths);
+  }
+}
+
+/** Parcours documentaire complet dans le navigateur, contre le vrai stockage Supabase. */
+async function documents(browser) {
+  const S = "Documents";
+  const FIXTURES = path.resolve(import.meta.dirname, "../tests/fixtures/documents");
+  const shots = process.env.RECETTE_SHOTS;
+  const owner = await confirmedUser("doc-a");
+  const intruder = await confirmedUser("doc-b");
+
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const requests = [];
+  const appBodies = [];
+  context.on("request", (request) => {
+    requests.push({
+      method: request.method(),
+      url: request.url(),
+      bodyBytes: request.postDataBuffer()?.length ?? 0,
+    });
+  });
+  context.on("response", async (response) => {
+    if (!response.url().startsWith(SITE)) return;
+    try {
+      appBodies.push(await response.text());
+    } catch {
+      // Réponses sans corps (redirections) : rien à inspecter.
+    }
+  });
+  const page = await loginInBrowser(context, owner.address);
+  const alert = () => page.locator("main [role=alert]");
+
+  await page.click(`a:has-text("Nouvelle analyse")`);
+  await page.waitForURL(`${SITE}/analyses/new`);
+  check(
+    S,
+    "quota affiché : 3 analyses restantes",
+    (await page.innerText("main")).includes("3 / 3"),
+  );
+  check(
+    S,
+    "formats et limite affichés",
+    /PDF texte ou DOCX/.test(await page.innerText("main")) &&
+      /20 Mo maximum/.test(await page.innerText("main")),
+  );
+
+  // Contrôles du navigateur : aucune requête n'est émise pour un fichier manifestement invalide.
+  const before = requests.length;
+  await page.setInputFiles("#document", {
+    name: "notes.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("texte"),
+  });
+  check(
+    S,
+    "extension refusée avant l'envoi",
+    (await alert().innerText()).includes(".pdf et .docx"),
+  );
+  await page.click('button:has-text("Recommencer")');
+  await page.setInputFiles("#document", {
+    name: "vide.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.alloc(0),
+  });
+  check(S, "fichier vide refusé avant l'envoi", (await alert().innerText()).includes("vide"));
+  await page.click('button:has-text("Recommencer")');
+  await page.setInputFiles("#document", {
+    name: "enorme.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.alloc(21 * 1024 * 1024, 1),
+  });
+  check(
+    S,
+    "fichier de plus de 20 Mo refusé avant l'envoi",
+    (await alert().innerText()).includes("taille maximale"),
+  );
+  await page.click('button:has-text("Recommencer")');
+  check(
+    S,
+    "aucun appel réseau pour ces refus",
+    requests
+      .slice(before)
+      .every((r) => !r.url.includes("/api/analyses") && !r.url.startsWith(URL_)),
+  );
+
+  // PDF valide : sélection -> envoi -> progression -> confirmation -> extraction -> aperçu.
+  const pdfStart = requests.length;
+  await page.setInputFiles("#document", path.join(FIXTURES, "pdf-nombreuses-pages.pdf"));
+  const selected = await page.innerText("main");
+  check(
+    S,
+    "nom et taille du fichier affichés",
+    selected.includes("pdf-nombreuses-pages.pdf") && /\d+ Ko/.test(selected),
+  );
+  if (shots) await page.screenshot({ path: `${shots}/doc-selection.png`, fullPage: true });
+  await page.click('button:has-text("Envoyer le document")');
+  await page.locator("ol li[data-step]").first().waitFor();
+  const seenSteps = new Set();
+  const watcher = setInterval(async () => {
+    try {
+      for (const step of await page
+        .locator('ol li[data-state="active"]')
+        .evaluateAll((items) => items.map((i) => i.dataset.step)))
+        seenSteps.add(step);
+    } catch {
+      // La page a changé : fin de l'observation.
+    }
+  }, 60);
+  await page.waitForURL(/\/analyses\/[0-9a-f-]{36}$/, { timeout: 120_000 });
+  clearInterval(watcher);
+  const pdfId = page.url().split("/").pop();
+  check(
+    S,
+    "étapes d'envoi, de vérification ou d'extraction affichées",
+    seenSteps.size >= 1,
+    [...seenSteps].join(","),
+  );
+
+  const flow = requests.slice(pdfStart);
+  const put = flow.find(
+    (r) =>
+      r.method === "PUT" &&
+      r.url.startsWith(`${URL_}/storage/v1/object/upload/sign/${BUCKET}/${owner.id}/${pdfId}/`),
+  );
+  check(
+    S,
+    "le fichier part directement vers le bucket privé, au chemin imposé",
+    Boolean(put),
+    flow
+      .filter((r) => r.method === "PUT")
+      .map((r) => r.url.slice(0, 120))
+      .join(" | "),
+  );
+  const appPosts = flow.filter((r) => r.url.startsWith(SITE) && r.method !== "GET");
+  check(
+    S,
+    "aucun fichier ne transite par l'application (corps < 1 Ko)",
+    appPosts.length >= 2 && appPosts.every((r) => r.bodyBytes < 1024),
+    JSON.stringify(appPosts.map((r) => [r.url.replace(SITE, ""), r.bodyBytes])),
+  );
+
+  const technical = await page.innerText("main");
+  check(
+    S,
+    "écran technique : nom, format, taille",
+    technical.includes("pdf-nombreuses-pages.pdf") &&
+      technical.includes("PDF") &&
+      /\d+ Ko/.test(technical),
+  );
+  check(
+    S,
+    "écran technique : 120 pages, qualité bonne",
+    /Pages\s+120/.test(technical) && technical.includes("Bonne"),
+  );
+  check(
+    S,
+    "aperçu des premiers segments, repère « Page »",
+    technical.includes("Page 1") &&
+      technical.includes("Dossier fictif — page 1") &&
+      technical.includes("Repère de contrôle 2"),
+  );
+  check(
+    S,
+    "aucun résultat IA annoncé",
+    technical.includes("L'analyse IA n'est pas encore disponible") &&
+      !/Go\b|No-Go|score/i.test(technical.replace("Go/No-Go n'est produit", "")),
+  );
+  if (shots) await page.screenshot({ path: `${shots}/doc-technique-pdf.png`, fullPage: true });
+
+  const row = (
+    await admin
+      .from("analyses")
+      .select("status, storage_path, page_count, file_size_bytes")
+      .eq("id", pdfId)
+      .single()
+  ).data;
+  const pagesInDb = (
+    await admin
+      .from("document_pages")
+      .select("*", { count: "exact", head: true })
+      .eq("analysis_id", pdfId)
+  ).count;
+  check(
+    S,
+    "base réelle : extracted, 120 pages persistées",
+    row?.status === "extracted" && row.page_count === 120 && pagesInDb === 120,
+    JSON.stringify(row),
+  );
+
+  // Confirmation répétée depuis le navigateur : idempotente.
+  const repeated = await page.evaluate(async (id) => {
+    const responses = await Promise.all(
+      [1, 2, 3].map(() =>
+        fetch(`/api/analyses/${id}/confirm`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+    );
+    return Promise.all(responses.map(async (r) => [r.status, (await r.json()).analysis?.status]));
+  }, pdfId);
+  const pagesAfter = (
+    await admin
+      .from("document_pages")
+      .select("*", { count: "exact", head: true })
+      .eq("analysis_id", pdfId)
+  ).count;
+  check(
+    S,
+    "confirmation répétée : même état, pas de page en double",
+    repeated.every(([status, state]) => status === 200 && state === "extracted") &&
+      pagesAfter === 120,
+    JSON.stringify(repeated),
+  );
+
+  await page.reload();
+  check(
+    S,
+    "rechargement de la page : état conservé",
+    (await page.innerText("main")).includes("Document prêt"),
+  );
+
+  // DOCX valide.
+  await page.goto(`${SITE}/analyses/new`);
+  check(
+    S,
+    "quota mis à jour : 2 analyses restantes",
+    (await page.innerText("main")).includes("2 / 3"),
+  );
+  await page.setInputFiles("#document", path.join(FIXTURES, "docx-titres-listes.docx"));
+  await page.click('button:has-text("Envoyer le document")');
+  await page.waitForURL(/\/analyses\/[0-9a-f-]{36}$/, { timeout: 120_000 });
+  const docxId = page.url().split("/").pop();
+  const docx = await page.innerText("main");
+  check(
+    S,
+    "DOCX : 4 sections, repère « Section », sans prétendre connaître les pages",
+    /Sections\s+4/.test(docx) &&
+      docx.includes("Section 1") &&
+      docx.includes("pas de pagination fixe") &&
+      !/Pages\s+\d/.test(docx),
+  );
+  check(S, "DOCX : listes restituées", docx.includes("- Automates programmables"));
+  if (shots) await page.screenshot({ path: `${shots}/doc-technique-docx.png`, fullPage: true });
+
+  // Documents refusés : message clair, possibilité de recommencer, rien ne reste dans le stockage.
+  for (const [file, expected] of [
+    ["pdf-faux.pdf", "n'est pas un PDF ou un DOCX valide"],
+    ["pdf-scan-simule.pdf", "L'OCR n'est pas encore disponible"],
+    ["docx-archive-non-docx.docx", "n'est pas un PDF ou un DOCX valide"],
+    ["pdf-corrompu.pdf", "corrompu ou illisible"],
+  ]) {
+    await page.goto(`${SITE}/analyses/new`);
+    await page.setInputFiles("#document", path.join(FIXTURES, file));
+    await page.click('button:has-text("Envoyer le document")');
+    await alert().waitFor({ timeout: 120_000 });
+    const message = await alert().innerText();
+    check(
+      S,
+      `${file} : refusé avec un message compréhensible`,
+      message.includes(expected) &&
+        (await page.locator('button:has-text("Recommencer")').count()) === 1,
+      message,
+    );
+  }
+  if (shots) await page.screenshot({ path: `${shots}/doc-refus.png`, fullPage: true });
+  const stored = [];
+  for (const folder of (await admin.storage.from(BUCKET).list(owner.id, { limit: 100 })).data ??
+    []) {
+    for (const file of (await admin.storage.from(BUCKET).list(`${owner.id}/${folder.name}`)).data ??
+      [])
+      stored.push(`${folder.name}/${file.name}`);
+  }
+  check(
+    S,
+    "stockage réel : seuls les 2 documents valides subsistent",
+    stored.length === 2 &&
+      stored.some((p) => p.startsWith(pdfId)) &&
+      stored.some((p) => p.startsWith(docxId)),
+    stored.join(" | "),
+  );
+  await page.goto(`${SITE}/analyses/new`);
+  check(
+    S,
+    "les fichiers refusés n'ont pas consommé de quota (1 restante)",
+    (await page.innerText("main")).includes("1 / 3"),
+  );
+
+  await page.goto(`${SITE}/dashboard`);
+  const list = await page.innerText("main");
+  check(
+    S,
+    "tableau de bord : documents listés avec leur état",
+    list.includes("pdf-nombreuses-pages") &&
+      list.includes("Document prêt") &&
+      list.includes("Analyse échouée"),
+  );
+
+  // Second utilisateur : aucune visibilité, aucune action possible.
+  const otherContext = await browser.newContext();
+  const other = await loginInBrowser(otherContext, intruder.address);
+  check(
+    S,
+    "autre compte : aucun document dans son tableau de bord",
+    (await other.innerText("main")).includes("Aucun document"),
+  );
+  const foreignPage = await other.goto(`${SITE}/analyses/${pdfId}`);
+  check(
+    S,
+    "autre compte : page de l'analyse introuvable (404)",
+    foreignPage.status() === 404,
+    String(foreignPage.status()),
+  );
+  const foreignApi = await other.evaluate(async (id) => {
+    const call = async (path, method) =>
+      (await fetch(path, { method, headers: { "Content-Type": "application/json" } })).status;
+    return [
+      await call(`/api/analyses/${id}`, "GET"),
+      await call(`/api/analyses/${id}/confirm`, "POST"),
+      await call(`/api/analyses/${id}/retry`, "POST"),
+      await call(`/api/analyses/${id}`, "DELETE"),
+    ];
+  }, pdfId);
+  check(
+    S,
+    "autre compte : API en 404 (lecture, confirmation, relance, suppression)",
+    foreignApi.every((status) => status === 404),
+    JSON.stringify(foreignApi),
+  );
+  check(
+    S,
+    "le document du propriétaire est intact",
+    (await admin.from("analyses").select("status").eq("id", pdfId).single()).data?.status ===
+      "extracted",
+  );
+  await otherContext.close();
+
+  // Requêtes sans session ou d'une autre origine.
+  const noSession = await fetch(`${SITE}/api/analyses/${pdfId}`);
+  check(S, "API sans session : 401", noSession.status === 401, String(noSession.status));
+  const foreignOrigin = await fetch(`${SITE}/api/analyses`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: "https://malveillant.test" },
+    body: JSON.stringify({ filename: "a.pdf", sizeBytes: 10 }),
+  });
+  check(
+    S,
+    "requête modifiante d'une autre origine : 403",
+    foreignOrigin.status === 403,
+    String(foreignOrigin.status),
+  );
+
+  // Aucun secret serveur dans ce que reçoit le navigateur : ni la vraie clé, ni rien qui ait la
+  // forme d'une clé secrète. (Le simple préfixe « sb_secret_ » figure dans le code de validation
+  // des variables d'environnement et n'est pas un secret.)
+  const leaked = appBodies.some(
+    (body) => body.includes(SECRET_KEY) || /sb_secret_[A-Za-z0-9_-]{16,}/.test(body),
+  );
+  check(
+    S,
+    `aucune clé secrète dans ${appBodies.length} réponses de l'application`,
+    appBodies.length > 20 && !leaked,
+  );
+  check(
+    S,
+    "les réponses de création ne contiennent pas de chemin d'un autre compte",
+    appBodies.every((body) => !body.includes(intruder.id)),
+  );
+
+  // Suppression complète depuis l'interface.
+  const storagePath = row.storage_path;
+  await page.goto(`${SITE}/analyses/${pdfId}`);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.click('button:has-text("Supprimer définitivement")');
+  await page.waitForURL(`${SITE}/dashboard`);
+  check(
+    S,
+    "suppression : retour au tableau de bord, document absent",
+    !(await page.innerText("main")).includes("pdf-nombreuses-pages"),
+  );
+  const gone = (await admin.from("analyses").select("id").eq("id", pdfId).maybeSingle()).data;
+  const pagesLeft = (
+    await admin
+      .from("document_pages")
+      .select("*", { count: "exact", head: true })
+      .eq("analysis_id", pdfId)
+  ).count;
+  const objectLeft =
+    (await admin.storage.from(BUCKET).list(storagePath.slice(0, storagePath.lastIndexOf("/"))))
+      .data ?? [];
+  const usageLeft = (
+    await admin
+      .from("usage_events")
+      .select("*", { count: "exact", head: true })
+      .eq("analysis_id", pdfId)
+  ).count;
+  check(
+    S,
+    "base et stockage réels : analyse, pages et fichier supprimés",
+    gone === null && pagesLeft === 0 && objectLeft.length === 0,
+    JSON.stringify({ gone, pagesLeft, objects: objectLeft.length }),
+  );
+  check(S, "événement d'usage conservé ; le quota n'est pas rendu", usageLeft === 1);
+  const afterDelete = await page.goto(`${SITE}/analyses/${pdfId}`);
+  check(S, "page de l'analyse supprimée : 404", afterDelete.status() === 404);
+  await page.goto(`${SITE}/analyses/new`);
+  check(
+    S,
+    "après suppression : toujours 1 analyse restante",
+    (await page.innerText("main")).includes("1 / 3"),
+  );
+
+  // Affichage mobile.
+  const mobile = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const phone = await loginInBrowser(mobile, owner.address);
+  await phone.goto(`${SITE}/analyses/${docxId}`);
+  const overflow = await phone.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  );
+  check(S, "écran technique sur mobile : pas de défilement horizontal", !overflow);
+  if (shots) await phone.screenshot({ path: `${shots}/doc-technique-mobile.png`, fullPage: true });
+  await phone.goto(`${SITE}/analyses/new`);
+  if (shots) await phone.screenshot({ path: `${shots}/doc-nouvelle-mobile.png`, fullPage: true });
+  await mobile.close();
+
+  await context.close();
+  await removeUserFiles(owner.id);
+}
+
 async function isolation(addressA) {
   const S = "Isolation";
   const addressB = email("b");
@@ -468,10 +927,10 @@ async function storage({ idA, idB, asA, analysisOf }) {
   const pdf = new Blob([`%PDF-1.4\n% document fictif de recette ${run}\n%%EOF\n`], {
     type: "application/pdf",
   });
-  const path = `${idA}/${analysisOf.a}/dossier-fictif.pdf`;
-  createdObjects.add(path);
+  const objectPath = `${idA}/${analysisOf.a}/dossier-fictif.pdf`;
+  createdObjects.add(objectPath);
 
-  const publicUrl = await fetch(`${URL_}/storage/v1/object/public/${BUCKET}/${path}`);
+  const publicUrl = await fetch(`${URL_}/storage/v1/object/public/${BUCKET}/${objectPath}`);
   check(S, "aucune URL publique (bucket privé)", publicUrl.status >= 400, String(publicUrl.status));
 
   const directUpload = await asA.storage.from(BUCKET).upload(`${idA}/libre.pdf`, pdf);
@@ -484,7 +943,7 @@ async function storage({ idA, idB, asA, analysisOf }) {
   createdObjects.add(`${idA}/libre.pdf`);
 
   // Mécanisme prévu en Phase 2 : URL d'envoi signée créée par le serveur pour un chemin imposé.
-  const signed = await admin.storage.from(BUCKET).createSignedUploadUrl(path);
+  const signed = await admin.storage.from(BUCKET).createSignedUploadUrl(objectPath);
   check(
     S,
     "serveur : URL d'envoi signée créée",
@@ -501,7 +960,7 @@ async function storage({ idA, idB, asA, analysisOf }) {
 
   const upload = await anonClient()
     .storage.from(BUCKET)
-    .uploadToSignedUrl(path, signed.data.token, pdf, { contentType: "application/pdf" });
+    .uploadToSignedUrl(objectPath, signed.data.token, pdf, { contentType: "application/pdf" });
   check(
     S,
     "navigateur : envoi direct vers le bucket avec le jeton",
@@ -511,7 +970,7 @@ async function storage({ idA, idB, asA, analysisOf }) {
 
   const replay = await anonClient()
     .storage.from(BUCKET)
-    .uploadToSignedUrl(path, signed.data.token, pdf);
+    .uploadToSignedUrl(objectPath, signed.data.token, pdf);
   check(S, "le jeton d'envoi ne peut pas servir deux fois", Boolean(replay.error), "accepté");
 
   const wrongType = await admin.storage
@@ -528,7 +987,7 @@ async function storage({ idA, idB, asA, analysisOf }) {
     );
   check(S, "type déclaré non autorisé refusé par le bucket", Boolean(png.error), "accepté");
 
-  const ownerDownload = await asA.storage.from(BUCKET).download(path);
+  const ownerDownload = await asA.storage.from(BUCKET).download(objectPath);
   check(
     S,
     "propriétaire connecté : lecture directe refusée",
@@ -543,7 +1002,7 @@ async function storage({ idA, idB, asA, analysisOf }) {
     JSON.stringify(ownerList.data),
   );
 
-  const serverDownload = await admin.storage.from(BUCKET).download(path);
+  const serverDownload = await admin.storage.from(BUCKET).download(objectPath);
   const content = serverDownload.data ? await serverDownload.data.text() : "";
   check(
     S,
@@ -561,21 +1020,21 @@ async function storage({ idA, idB, asA, analysisOf }) {
     JSON.stringify(listed?.metadata),
   );
 
-  const removed = await admin.storage.from(BUCKET).remove([path]);
+  const removed = await admin.storage.from(BUCKET).remove([objectPath]);
   check(
     S,
     "serveur : suppression de l'objet",
     !removed.error && removed.data?.length === 1,
     removed.error?.message,
   );
-  const again = await admin.storage.from(BUCKET).remove([path]);
+  const again = await admin.storage.from(BUCKET).remove([objectPath]);
   check(
     S,
     "suppression répétée : sans erreur, rien à supprimer",
     !again.error && again.data?.length === 0,
     again.error?.message,
   );
-  const gone = await admin.storage.from(BUCKET).download(path);
+  const gone = await admin.storage.from(BUCKET).download(objectPath);
   check(S, "objet réellement absent après suppression", Boolean(gone.error), "toujours présent");
 }
 
@@ -625,11 +1084,16 @@ async function cleanup() {
 }
 
 const { chromium } = require("playwright");
-const browser = await chromium.launch();
+// Derrière un proxy sortant, le navigateur doit l'utiliser pour joindre Supabase (envoi direct).
+const proxyServer = process.env.HTTPS_PROXY ?? process.env.https_proxy;
+const browser = await chromium.launch(
+  proxyServer ? { proxy: { server: proxyServer, bypass: "localhost,127.0.0.1" } } : {},
+);
 let failed = false;
 try {
   const { address } = await accounts(browser);
   await smtp(browser);
+  await documents(browser);
   const context = await isolation(address);
   await storage(context);
   await deletion(context);

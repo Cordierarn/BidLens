@@ -20,12 +20,14 @@ et questions, chaque élément étant relié à sa page source.
 | 4. Expérience | Tableau de bord, écran de résultat, landing complète, export                       | À venir    |
 | 5. Qualité    | Revue sécurité, accessibilité, recette, déploiement                                | À venir    |
 
-Ce qui fonctionne aujourd'hui : création de compte, connexion, déconnexion, réinitialisation
-du mot de passe, protection des routes privées, base de données et politiques de sécurité.
-Aucun téléversement ni aucune analyse n'est encore possible.
+Ce qui fonctionne aujourd'hui : comptes, envoi direct d'un PDF ou d'un DOCX vers un stockage
+privé, validation du fichier par le serveur, extraction du texte par page ou par section,
+écran technique de contrôle, suppression complète. **Aucune analyse IA** n'est encore
+produite : pas de verdict, pas de score.
 
 **Vérifié sur le projet Supabase réel** : migrations, politiques RLS, authentification,
-stockage privé et suppression, par la recette automatisée `npm run recette:supabase`. Restent
+stockage privé, pipeline documentaire et suppression, par `npm run test:supabase` et
+`npm run recette:supabase`. Restent
 non vérifiés la réception réelle d'un email et les modèles d'emails personnalisés : voir
 [docs/supabase-setup.md](docs/supabase-setup.md).
 
@@ -102,9 +104,10 @@ avant `npm run build`.
 npm test
 ```
 
-Ils couvrent la validation d'environnement, les statuts et transitions, la détection des
-traitements bloqués, la sécurité des redirections, la traduction des erreurs
-d'authentification, la journalisation et le format des dates.
+Ils couvrent la validation d'environnement, les statuts et transitions, les redirections,
+l'authentification, la journalisation, les dates, tout le pipeline documentaire (noms,
+validation, extraction, qualité, segmentation) et le service d'analyse (idempotence, quota,
+relance, isolation, suppression) avec un stockage en mémoire.
 
 ### Tests SQL (RLS et machine à états)
 
@@ -128,6 +131,30 @@ rôles, `auth.users`, `auth.uid()`, `storage.buckets`). Ils valident les politiq
 privilèges, les contraintes et les triggers. Ils **ne valident pas** Supabase lui-même
 (authentification, API, stockage).
 
+### Tests contre le projet Supabase réel
+
+Ils exigent `.env.local` complet, dont `SUPABASE_SECRET_KEY`. Ils créent des comptes de test
+(`@bidlens-recette.test`), des analyses et des fichiers dans le projet, puis les suppriment.
+
+```bash
+npm run test:supabase
+```
+
+```bash
+npm run dev
+```
+
+```bash
+npm run recette:supabase
+```
+
+Le premier exerce le service documentaire contre la vraie base et le vrai stockage. Le second
+déroule les parcours dans un navigateur (Playwright requis), application démarrée.
+
+Derrière un proxy sortant, préfixez ces commandes par `NODE_USE_ENV_PROXY=1`.
+
+Les documents utilisés sont fictifs : voir [tests/fixtures/README.md](tests/fixtures/README.md).
+
 ## Structure
 
 ```
@@ -139,6 +166,9 @@ src/lib/env/           Validation des variables d'environnement
 src/lib/supabase/      Clients navigateur, serveur, administrateur, proxy de session
 src/lib/auth/          Session, schémas de formulaires, traduction des erreurs
 src/lib/analysis/      Statuts et transitions des analyses
+src/lib/analyses/      Service d'analyse, accès aux données, appels du navigateur
+src/lib/documents/     Validation, extraction PDF/DOCX, segmentation, stockage
+src/app/api/analyses/  Routes : création, confirmation, relance, suppression
 src/lib/errors/        Codes d'erreur stables
 src/lib/i18n/fr.ts     Tous les textes de l'interface
 src/proxy.ts           Rafraîchissement de session et redirections d'accès
@@ -146,6 +176,9 @@ supabase/migrations/   Schéma SQL, RLS, bucket privé
 supabase/templates/    Modèles d'emails (confirmation, réinitialisation)
 tests/unit/            Tests unitaires
 tests/db/              Tests SQL
+tests/supabase/        Tests d'intégration contre le projet Supabase réel
+tests/fixtures/        Documents fictifs
+scripts/               Recette Supabase, génération des documents fictifs
 fixtures/demo/         Données fictives
 docs/                  Documentation
 ```
@@ -154,6 +187,7 @@ docs/                  Documentation
 
 - [docs/architecture.md](docs/architecture.md) — architecture et décisions techniques
 - [docs/data-model.md](docs/data-model.md) — tables, RLS, données conservées après suppression
+- [docs/document-pipeline.md](docs/document-pipeline.md) — envoi, validation, extraction, segmentation, suppression
 - [docs/analysis-lifecycle.md](docs/analysis-lifecycle.md) — statuts, transitions, idempotence
 - [docs/supabase-setup.md](docs/supabase-setup.md) — configuration du projet Supabase et recette
 - [docs/backlog.md](docs/backlog.md) — éléments différés

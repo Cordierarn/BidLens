@@ -327,6 +327,14 @@ describe("mesure de qualité", () => {
     expect(segmentQuality({ chars: 500, usableRatio: 0.99 })).toBe("good");
   });
 
+  it("ne pénalise pas une section courte d'un DOCX : seule la lisibilité compte", () => {
+    expect(segmentQuality({ chars: 12, usableRatio: 1 }, "section")).toBe("good");
+    expect(segmentQuality({ chars: 12, usableRatio: 1 }, "page")).toBe("empty");
+    expect(segmentQuality({ chars: 500, usableRatio: 0.7 }, "section")).toBe("partial");
+    expect(segmentQuality({ chars: 500, usableRatio: 0.3 }, "section")).toBe("poor");
+    expect(segmentQuality({ chars: 0, usableRatio: 0 }, "section")).toBe("empty");
+  });
+
   it("résume la qualité d'un document", () => {
     expect(summarizeQuality([]).overall).toBe("empty");
     expect(summarizeQuality(Array(10).fill("good")).overall).toBe("good");
@@ -568,6 +576,7 @@ describe("extraction DOCX", () => {
       extractionVersion: EXTRACTION_VERSION,
     });
     expect(result.segments.map((s) => s.number)).toEqual([1, 2, 3, 4]);
+    expect(result.segments.map((s) => s.quality)).toEqual(["good", "good", "good", "good"]);
     expect(result.segments[0]?.text).toBe(
       "Règlement de consultation fictif\n\nDocument de démonstration entièrement inventé, sans lien avec un marché réel.",
     );

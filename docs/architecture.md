@@ -1,4 +1,4 @@
-# Architecture (état Phase 1)
+# Architecture (état Phase 2)
 
 ## Vue d'ensemble
 
@@ -28,8 +28,11 @@ Supabase : Auth · PostgreSQL (RLS) · Storage (bucket privé `documents`)
 | Erreurs et journalisation  | `src/lib/errors`, `src/lib/logger.ts`       |
 | Schéma, RLS, triggers      | `supabase/migrations`                       |
 
-Les modules des phases suivantes (documents, extraction, orchestration IA, score) auront leur
-propre dossier sous `src/lib`.
+| Documents : validation, extraction, stockage | `src/lib/documents` |
+| Analyses : accès aux données, orchestration | `src/lib/analyses`, `src/app/api/analyses` |
+
+Le pipeline documentaire est décrit dans [document-pipeline.md](document-pipeline.md).
+L'orchestration IA et le score auront leur propre dossier sous `src/lib`.
 
 ## Décisions techniques
 
@@ -73,8 +76,15 @@ propre dossier sous `src/lib`.
 - Mots de passe : 12 à 72 caractères, jamais renvoyés au navigateur après une erreur.
 - Limitation de débit de l'authentification : assurée par Supabase Auth.
 
+12. **Routes d'API explicites.** Les opérations sur les analyses passent par des routes qui
+    vérifient l'origine de toute requête modifiante, authentifient l'utilisateur auprès du
+    serveur d'authentification et renvoient un code d'erreur stable.
+13. **Dépendances injectées.** Le service d'analyse reçoit son accès aux données et son
+    stockage : les mêmes scénarios sont testés en mémoire et contre le vrai projet Supabase.
+
 ## Traitement asynchrone
 
-Non construit en Phase 1. Seules les règles sont définies : voir
+Non construit. La validation et l'extraction s'exécutent dans la requête de confirmation.
+Les règles de la machine à états sont définies : voir
 [analysis-lifecycle.md](analysis-lifecycle.md), qui liste aussi les points à trancher avant
 la Phase 3.

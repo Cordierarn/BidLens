@@ -87,7 +87,8 @@ export async function createAnalysis(
   overrides: { title?: string; filename?: string } = {},
 ): Promise<{ id: string; storagePath: string }> {
   const id = randomUUID();
-  const filename = overrides.filename ?? "dce-fictif.pdf";
+  // Nom unique par défaut : un compte ne peut pas avoir deux envois en attente du même fichier.
+  const filename = overrides.filename ?? `dce-fictif-${id.slice(0, 8)}.pdf`;
   const storagePath = `${userId}/${id}/${filename}`;
   await asService((db) =>
     db.query(

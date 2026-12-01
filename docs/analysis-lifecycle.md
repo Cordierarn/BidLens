@@ -1,6 +1,7 @@
 # Cycle de vie d'une analyse
 
-Phase 1 : **règles uniquement**. Aucun moteur de traitement n'est construit.
+La validation et l'extraction sont en place (Phase 2). L'analyse IA et son moteur de traitement
+asynchrone ne le sont pas.
 
 Définitions : [src/lib/analysis/status.ts](../src/lib/analysis/status.ts) et le trigger
 `enforce_analysis_update`. Des tests vérifient que les deux restent identiques.
@@ -16,15 +17,17 @@ Définitions : [src/lib/analysis/status.ts](../src/lib/analysis/status.ts) et le
 | `completed`      | Résultat disponible                                   | Analyse terminée      |
 | `failed`         | Échec, avec code d'erreur stable                      | Analyse échouée       |
 
-`pending_upload` s'ajoute aux cinq états du cahier des charges : la ligne doit appartenir à
-l'utilisateur avant que l'autorisation d'envoi soit créée.
+Deux états s'ajoutent aux cinq du cahier des charges. `pending_upload` : la ligne doit
+appartenir à l'utilisateur avant que l'autorisation d'envoi soit créée. `extracted` : sans lui,
+la seule suite possible après l'extraction serait « analyse IA en cours », ce qui serait faux
+tant qu'aucune analyse ne tourne.
 
 ## Transitions autorisées
 
 ```
-pending_upload ──► uploaded ──► extracting ──► analyzing ──► completed
-      │               │             │              │
-      └───────────────┴─────────────┴──────────────┴──► failed ──► uploaded (relance)
+pending_upload ──► uploaded ──► extracting ──► extracted ──► analyzing ──► completed
+      │               │             │              │              │
+      └───────────────┴─────────────┴──────────────┴──────────────┴──► failed ──► uploaded (relance)
 ```
 
 Toute autre transition est refusée par la base, y compris pour le serveur. `completed` est
@@ -47,15 +50,15 @@ Le propriétaire, l'identifiant, le chemin de stockage et la date de création s
 
 Gérées par la base, quelle que soit la valeur fournie par l'appelant.
 
-| Colonne                   | Renseignée                                                                      |
-| ------------------------- | ------------------------------------------------------------------------------- |
-| `created_at`              | À la création                                                                   |
-| `updated_at`              | À chaque modification                                                           |
-| `processing_started_at`   | À l'entrée en `extracting` ; effacée à la relance                               |
-| `processing_heartbeat_at` | À l'entrée en `extracting` et en `analyzing` ; modifiable pendant le traitement |
-| `completed_at`            | À l'entrée en `completed`                                                       |
-| `failed_at`               | À l'entrée en `failed` ; effacée à la relance                                   |
-| `attempt_count`           | +1 à chaque entrée en `extracting`                                              |
+| Colonne                   | Renseignée                                                                                               |
+| ------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `created_at`              | À la création                                                                                            |
+| `updated_at`              | À chaque modification                                                                                    |
+| `processing_started_at`   | À l'entrée en `extracting` ; effacée à la relance                                                        |
+| `processing_heartbeat_at` | À l'entrée en `extracting` et en `analyzing` ; effacée en `extracted` ; modifiable pendant le traitement |
+| `completed_at`            | À l'entrée en `completed`                                                                                |
+| `failed_at`               | À l'entrée en `failed` ; effacée à la relance                                                            |
+| `attempt_count`           | +1 à chaque entrée en `extracting`                                                                       |
 
 Maximum : 3 tentatives par analyse (`analysis_max_attempts()` en SQL,
 `ANALYSIS_MAX_ATTEMPTS` en TypeScript).
@@ -68,8 +71,9 @@ Maximum : 3 tentatives par analyse (`analysis_max_attempts()` en SQL,
 | Envoi expiré      | `pending_upload` depuis plus de 2 heures                            | `failed`, code `upload_expired`, non relançable |
 
 Fonctions SQL `fail_stalled_analyses` et `fail_expired_uploads` (réservées au serveur,
-idempotentes) et fonction pure `detectStall`. **Rien ne les appelle encore** : le déclencheur
-fait partie de la stratégie à arrêter avant la Phase 3.
+idempotentes) et fonction pure `detectStall`. **Aucun planificateur ne les appelle encore** ;
+aujourd'hui, un traitement bloqué est détecté lorsque l'utilisateur rouvre son analyse. Le
+déclencheur périodique fait partie de la stratégie à arrêter avant la Phase 3.
 
 ## Règles d'idempotence
 
@@ -85,6 +89,11 @@ fait partie de la stratégie à arrêter avant la Phase 3.
 6. Un retraitement remplace les pages et le résultat, sans doublon (unicité par analyse et
    page, clé primaire du résultat).
 7. Marquer un traitement bloqué deux fois est sans effet.
+8. Un compte n'a jamais deux analyses en attente d'envoi pour un même nom de fichier (index
+   unique partiel).
+
+Le détail du comportement de chaque route figure dans
+[document-pipeline.md](document-pipeline.md).
 
 ## À arrêter avant la Phase 3
 

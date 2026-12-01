@@ -71,7 +71,7 @@ export async function extractDocument(
     segments: texts.map((text, index) => ({
       number: index + 1,
       text,
-      quality: segmentQuality(measureText(text)),
+      quality: segmentQuality(measureText(text), LOCATOR_BY_FORMAT[format]),
     })),
     stats,
   };

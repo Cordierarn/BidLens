@@ -1,8 +1,9 @@
 # Configuration du projet Supabase
 
-> **État de vérification.** Les migrations sont appliquées au projet réel et la recette
-> automatisée (`npm run recette:supabase`) y passe intégralement : comptes, isolation entre
-> deux utilisateurs, stockage privé, suppression. Deux points restent non vérifiés : la
+> **État de vérification.** Les migrations sont appliquées au projet réel. La recette
+> automatisée (`npm run recette:supabase`) et les tests d'intégration (`npm run test:supabase`)
+> y passent intégralement : comptes, isolation, stockage privé, pipeline documentaire,
+> suppression. Deux points restent non vérifiés : la
 > réception réelle d'un email et les modèles d'emails personnalisés (voir « Envoi des emails »).
 
 ## 1. Créer le projet
@@ -24,8 +25,9 @@ suivant.
 2. `20261201000200_rls_and_privileges.sql`
 3. `20261201000300_storage_documents_bucket.sql`
 4. `20261202000100_document_pipeline.sql`
+5. `20261202000200_pending_upload_uniqueness.sql`
 
-Les quatre migrations du dépôt sont déjà appliquées au projet, et enregistrées dans
+Les cinq migrations du dépôt sont déjà appliquées au projet, et enregistrées dans
 `supabase_migrations.schema_migrations` pour que la CLI ne tente pas de les rejouer.
 
 Pour les suivantes, avec la CLI Supabase (commande non testée dans ce dépôt) :
@@ -126,7 +128,14 @@ de vrais jetons, puis supprime tout ce qu'il a créé. Les liens de confirmation
 l'API d'administration : il n'envoie aucun email. Il exige `.env.local` complet, dont
 `SUPABASE_SECRET_KEY`, et Playwright.
 
-Dernière exécution sur le projet réel : 54 contrôles réussis sur 54.
+Il couvre les comptes, l'isolation entre deux utilisateurs, le stockage privé, la suppression
+et le parcours documentaire complet dans un navigateur (envoi direct, validation, extraction,
+aperçu, refus, suppression).
+
+Dernière exécution sur le projet réel : 95 contrôles réussis sur 95.
+
+Derrière un proxy sortant, Node n'utilise pas les variables de proxy par défaut : lancez
+l'application et la recette avec `NODE_USE_ENV_PROXY=1`.
 
 ## Recette manuelle
 

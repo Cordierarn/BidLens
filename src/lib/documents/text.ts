@@ -54,9 +54,23 @@ export function measureText(text: string): TextMeasure {
   return { chars, usableRatio: chars === 0 ? 0 : usable / chars };
 }
 
-/** Qualité d'un segment (page ou section), d'après des seuils centralisés. */
-export function segmentQuality(measure: TextMeasure): ExtractionQuality {
+/**
+ * Qualité d'un segment, d'après des seuils centralisés.
+ *
+ * Pour une page de PDF, la quantité de texte compte : une page presque vide est suspecte.
+ * Pour une section de DOCX, seule la lisibilité compte : une section courte (un titre et une
+ * phrase) est normale, et les sections sont non vides par construction.
+ */
+export function segmentQuality(
+  measure: TextMeasure,
+  locator: "page" | "section" = "page",
+): ExtractionQuality {
   const thresholds = QUALITY_THRESHOLDS.page;
+  if (locator === "section") {
+    if (measure.chars === 0) return "empty";
+    if (measure.usableRatio < thresholds.poorUsableRatio) return "poor";
+    return measure.usableRatio < thresholds.goodUsableRatio ? "partial" : "good";
+  }
   if (measure.chars < thresholds.nearlyEmptyChars) return "empty";
   if (measure.usableRatio < thresholds.poorUsableRatio) return "poor";
   if (measure.chars < thresholds.partialChars || measure.usableRatio < thresholds.goodUsableRatio) {

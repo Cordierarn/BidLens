@@ -18,7 +18,21 @@ Types énumérés : `analysis_status`, `analysis_verdict` (`GO`, `NO_GO`, `CLARI
 `usage_event_type`, `processing_strategy`.
 
 Versionnement : `analysis_results` porte `schema_version`, `prompt_version`,
-`scoring_version` et `model_name`.
+`scoring_version` et `model_name` ; `analyses` porte `extraction_version`, qui identifie
+l'algorithme ayant produit les pages ou sections.
+
+### Migrations
+
+| Fichier                                        | Contenu                                                                  |
+| ---------------------------------------------- | ------------------------------------------------------------------------ |
+| `20261201000100_initial_schema.sql`            | Types, tables, contraintes, index, triggers                              |
+| `20261201000200_rls_and_privileges.sql`        | Privilèges explicites et politiques RLS                                  |
+| `20261201000300_storage_documents_bucket.sql`  | Bucket privé `documents`                                                 |
+| `20261202000100_document_pipeline.sql`         | Statut `extracted`, `extraction_version`, fonction `complete_extraction` |
+| `20261202000200_pending_upload_uniqueness.sql` | Un seul envoi en attente par compte et par nom de fichier                |
+
+`complete_extraction` enregistre les pages, consomme le quota et passe l'analyse à `extracted`
+en une seule transaction. Elle n'est exécutable que par le serveur.
 
 ### Erreurs
 
