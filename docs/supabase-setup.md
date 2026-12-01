@@ -26,8 +26,16 @@ suivant.
 3. `20261201000300_storage_documents_bucket.sql`
 4. `20261202000100_document_pipeline.sql`
 5. `20261202000200_pending_upload_uniqueness.sql`
+6. `20261203000100_analysis_jobs.sql`
+7. `20261203000200_analysis_dispatch.sql`
 
-Les cinq migrations du dépôt sont déjà appliquées au projet, et enregistrées dans
+La dernière active les extensions `pg_cron` et `pg_net` et planifie deux tâches : le
+déclencheur des analyses (chaque minute) et la maintenance (toutes les cinq minutes). Elle ne
+contient aucun secret : les deux secrets du déclencheur s'ajoutent dans Vault après le
+déploiement, voir [analysis-engine.md](analysis-engine.md), « Secrets du déclencheur
+périodique ». Tant qu'ils sont absents, le déclencheur ne fait rien.
+
+Les sept migrations du dépôt sont déjà appliquées au projet, et enregistrées dans
 `supabase_migrations.schema_migrations` pour que la CLI ne tente pas de les rejouer.
 
 Pour les suivantes, avec la CLI Supabase (commande non testée dans ce dépôt) :
@@ -128,11 +136,17 @@ de vrais jetons, puis supprime tout ce qu'il a créé. Les liens de confirmation
 l'API d'administration : il n'envoie aucun email. Il exige `.env.local` complet, dont
 `SUPABASE_SECRET_KEY`, et Playwright.
 
-Il couvre les comptes, l'isolation entre deux utilisateurs, le stockage privé, la suppression
-et le parcours documentaire complet dans un navigateur (envoi direct, validation, extraction,
-aperçu, refus, suppression).
+Il couvre les comptes, l'isolation entre deux utilisateurs, le stockage privé, la suppression,
+le parcours documentaire complet (envoi direct, validation, extraction, aperçu, refus) et le
+parcours d'analyse : critères, lancement, fermeture de la page, traitement côté serveur,
+retour, rapport, citations, détails du scoring, reprise par la route interne, suppression.
 
-Dernière exécution sur le projet réel : 95 contrôles réussis sur 95.
+La section « Analyse IA » utilise le moteur du serveur de développement et indique en clair
+s'il s'agit du client simulé (`BIDLENS_AI_MODE=simulated`) : dans ce cas elle valide la
+mécanique et l'interface, pas la qualité d'analyse. Elle exige `WORKER_SECRET` dans
+`.env.local`.
+
+Dernière exécution sur le projet réel : 132 contrôles réussis sur 132, moteur simulé.
 
 Derrière un proxy sortant, Node n'utilise pas les variables de proxy par défaut : lancez
 l'application et la recette avec `NODE_USE_ENV_PROXY=1`.

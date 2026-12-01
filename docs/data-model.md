@@ -4,14 +4,16 @@ Source : [supabase/migrations](../supabase/migrations). Toutes les dates sont en
 
 ## Tables
 
-| Table              | Rôle                                                    | Clé                                       |
-| ------------------ | ------------------------------------------------------- | ----------------------------------------- |
-| `profiles`         | Un profil par compte (créé par trigger à l'inscription) | `id` = `auth.users.id`                    |
-| `company_criteria` | Critères internes facultatifs de Go/No-Go               | `user_id`                                 |
-| `analyses`         | Un dossier analysé : métadonnées, statut, verdict       | `id`                                      |
-| `document_pages`   | Texte extrait par page (PDF) ou section (DOCX)          | `id`, unique `(analysis_id, page_number)` |
-| `analysis_results` | Résultat structuré versionné                            | `analysis_id`                             |
-| `usage_events`     | Quota, coûts, prévention des abus                       | `id`                                      |
+| Table                | Rôle                                                    | Clé                                       |
+| -------------------- | ------------------------------------------------------- | ----------------------------------------- |
+| `profiles`           | Un profil par compte (créé par trigger à l'inscription) | `id` = `auth.users.id`                    |
+| `company_criteria`   | Critères internes facultatifs de Go/No-Go               | `user_id`                                 |
+| `analyses`           | Un dossier analysé : métadonnées, statut, verdict       | `id`                                      |
+| `document_pages`     | Texte extrait par page (PDF) ou section (DOCX)          | `id`, unique `(analysis_id, page_number)` |
+| `analysis_results`   | Résultat structuré versionné                            | `analysis_id`                             |
+| `usage_events`       | Quota, coûts, prévention des abus                       | `id`                                      |
+| `analysis_jobs`      | File d'attente des analyses IA : état, bail, tentatives | `id`, un seul job actif par analyse       |
+| `analysis_job_steps` | Points de reprise et mesures par étape                  | `(job_id, step_key)`                      |
 
 Types énumérés : `analysis_status`, `analysis_verdict` (`GO`, `NO_GO`, `CLARIFY`),
 `confidence_level`, `source_locator_type` (`page`, `section`), `extraction_quality`,
@@ -30,9 +32,36 @@ l'algorithme ayant produit les pages ou sections.
 | `20261201000300_storage_documents_bucket.sql`  | Bucket privé `documents`                                                 |
 | `20261202000100_document_pipeline.sql`         | Statut `extracted`, `extraction_version`, fonction `complete_extraction` |
 | `20261202000200_pending_upload_uniqueness.sql` | Un seul envoi en attente par compte et par nom de fichier                |
+| `20261203000100_analysis_jobs.sql`             | File d'attente, points de reprise, fonctions de bail, mesures            |
+| `20261203000200_analysis_dispatch.sql`         | `pg_cron`, `pg_net`, déclencheur périodique (aucun secret)               |
 
 `complete_extraction` enregistre les pages, consomme le quota et passe l'analyse à `extracted`
 en une seule transaction. Elle n'est exécutable que par le serveur.
+
+### File d'attente des analyses
+
+Toutes les fonctions sont réservées au serveur (`service_role`), sauf
+`dispatch_analysis_worker`, qui n'est exécutable par aucun rôle applicatif.
+
+| Fonction                   | Rôle                                                                         |
+| -------------------------- | ---------------------------------------------------------------------------- |
+| `enqueue_analysis_job`     | Vérifie propriétaire et état, fige les critères, crée le job                 |
+| `claim_analysis_job`       | Attribue un job sous bail (`FOR UPDATE SKIP LOCKED`) ; gère les baux expirés |
+| `heartbeat_analysis_job`   | Renouvelle le bail                                                           |
+| `complete_job_step`        | Enregistre un point de reprise, une seule fois                               |
+| `fail_job_attempt`         | Planifie une nouvelle tentative ou échoue définitivement                     |
+| `release_analysis_job`     | Rend un job sans le pénaliser (budget de temps épuisé)                       |
+| `finalize_analysis_job`    | Résultat, verdict, journal de consommation, purge des sorties intermédiaires |
+| `dispatch_analysis_worker` | Appelle la route interne s'il reste du travail (secrets lus dans Vault)      |
+
+Lecture par le navigateur (session de l'utilisateur) :
+
+- `analysis_jobs` : uniquement `id`, `analysis_id`, `user_id`, `run_number`, `status`,
+  `stage`, `error_code` et les dates, pour ses propres analyses ;
+- `analysis_job_steps` : aucune ;
+- `analysis_results` : tout sauf `metrics` (coûts et tokens) ;
+- `usage_events` : uniquement `id`, `user_id`, `analysis_id`, `event_type`, `attempt_number`,
+  `outcome`, `created_at`.
 
 ### Erreurs
 

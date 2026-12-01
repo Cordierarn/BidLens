@@ -15,21 +15,26 @@ et questions, chaque élément étant relié à sa page source.
 | Phase         | Contenu                                                                            | État       |
 | ------------- | ---------------------------------------------------------------------------------- | ---------- |
 | 1. Fondations | Architecture, design system, authentification, schéma SQL, RLS, états des analyses | **Livrée** |
-| 2. Documents  | Téléversement, stockage privé, extraction PDF/DOCX, suppression                    | À venir    |
-| 3. Analyse    | Schéma de résultat, appels au modèle, citations, score                             | À venir    |
-| 4. Expérience | Tableau de bord, écran de résultat, landing complète, export                       | À venir    |
+| 2. Documents  | Téléversement, stockage privé, extraction PDF/DOCX, suppression                    | **Livrée** |
+| 3. Analyse    | Moteur d'analyse, citations vérifiées, score, verdict, rapport, évaluation         | En recette |
+| 4. Expérience | Tableau de bord, landing complète, export                                          | À venir    |
 | 5. Qualité    | Revue sécurité, accessibilité, recette, déploiement                                | À venir    |
 
-Ce qui fonctionne aujourd'hui : comptes, envoi direct d'un PDF ou d'un DOCX vers un stockage
-privé, validation du fichier par le serveur, extraction du texte par page ou par section,
-écran technique de contrôle, suppression complète. **Aucune analyse IA** n'est encore
-produite : pas de verdict, pas de score.
+Ce qui fonctionne aujourd'hui : comptes, critères de l'entreprise, envoi direct d'un PDF ou
+d'un DOCX vers un stockage privé, extraction du texte, lancement d'une analyse qui se poursuit
+côté serveur page fermée, rapport Go / No-Go / À clarifier avec citations vérifiées et détail
+du score, suppression complète.
 
 **Vérifié sur le projet Supabase réel** : migrations, politiques RLS, authentification,
-stockage privé, pipeline documentaire et suppression, par `npm run test:supabase` et
-`npm run recette:supabase`. Restent
-non vérifiés la réception réelle d'un email et les modèles d'emails personnalisés : voir
-[docs/supabase-setup.md](docs/supabase-setup.md).
+stockage privé, pipeline documentaire, file d'attente des analyses, reprises, enregistrement
+des résultats et parcours complet dans le navigateur (`npm run test:supabase`,
+`npm run recette:supabase`).
+
+**Non vérifié à ce jour** : la réception réelle d'un email et les modèles d'emails
+personnalisés ([docs/supabase-setup.md](docs/supabase-setup.md)) ; le déclencheur périodique
+de bout en bout, qui exige un déploiement en https. L'état des mesures avec un vrai modèle
+(qualité, coût, durée) est tenu à jour dans
+[docs/analysis-engine.md](docs/analysis-engine.md), section « État de validation ».
 
 ## Prérequis
 
@@ -70,9 +75,11 @@ concernées (noms uniquement, jamais de valeur). En production, le message est g
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Oui             | Oui                   | Clé publique (publishable ou anon)                                  |
 | `NEXT_PUBLIC_SITE_URL`                 | Oui             | Oui                   | Origine de l'application, utilisée dans les liens envoyés par email |
 | `SUPABASE_SECRET_KEY`                  | Dès la Phase 2  | **Non**               | Clé secrète (secret ou service_role), contourne la RLS              |
-| `ANTHROPIC_API_KEY`                    | Dès la Phase 3  | **Non**               | Clé API Anthropic                                                   |
-| `ANTHROPIC_MODEL`                      | Dès la Phase 3  | **Non**               | Identifiant exact du modèle ; aucune valeur par défaut              |
-| `ANTHROPIC_EVAL_MODEL`                 | Non             | **Non**               | Modèle des évaluations de référence                                 |
+| `ANTHROPIC_API_KEY`                    | Pour analyser   | **Non**               | Clé API Anthropic                                                   |
+| `ANTHROPIC_MODEL`                      | Pour analyser   | **Non**               | Identifiant exact du modèle ; aucune valeur par défaut              |
+| `ANTHROPIC_EVAL_MODEL`                 | Non             | **Non**               | Second modèle comparé par `npm run benchmark`                       |
+| `WORKER_SECRET`                        | Pour analyser   | **Non**               | Secret de la route interne de traitement (32 caractères minimum)    |
+| `BIDLENS_AI_MODE`                      | Non             | **Non**               | `simulated` : client simulé de développement, refusé en production  |
 | `MAX_UPLOAD_SIZE_MB`                   | Non (défaut 20) | Non                   | Taille maximale d'un document                                       |
 | `FREE_ANALYSIS_LIMIT`                  | Non (défaut 3)  | Non                   | Analyses gratuites par compte                                       |
 
@@ -95,6 +102,10 @@ avant `npm run build`.
 | `npm test`                                | Tests unitaires (aucun service requis)                 |
 | `npm run test:db`                         | Tests SQL : migrations, RLS, transitions, suppressions |
 | `npm run check`                           | Lint, typecheck, format et tests unitaires             |
+| `npm run test:supabase`                   | Tests d'intégration sur le projet Supabase réel        |
+| `npm run recette:supabase`                | Recette dans un navigateur, application démarrée       |
+| `npm run benchmark`                       | Évaluation sur les dossiers fictifs (appels payants)   |
+| `npm run fixtures`                        | Régénère les documents fictifs de test                 |
 
 ## Tests
 
@@ -107,7 +118,11 @@ npm test
 Ils couvrent la validation d'environnement, les statuts et transitions, les redirections,
 l'authentification, la journalisation, les dates, tout le pipeline documentaire (noms,
 validation, extraction, qualité, segmentation) et le service d'analyse (idempotence, quota,
-relance, isolation, suppression) avec un stockage en mémoire.
+relance, isolation, suppression) avec un stockage en mémoire, ainsi que le moteur d'analyse :
+vérification des citations, doublons, contradictions, scoring, verdict, découpage en lots,
+reprises, protections contre les injections, modèle de présentation du rapport et métriques
+du jeu d'évaluation. Le modèle y est remplacé par des réponses écrites à la main : ces tests
+vérifient la mécanique, pas la qualité d'analyse.
 
 ### Tests SQL (RLS et machine à états)
 
@@ -148,8 +163,21 @@ npm run dev
 npm run recette:supabase
 ```
 
-Le premier exerce le service documentaire contre la vraie base et le vrai stockage. Le second
-déroule les parcours dans un navigateur (Playwright requis), application démarrée.
+Le premier exerce le service documentaire et le moteur d'analyse (file d'attente, baux,
+reprises, résultats, isolation) contre la vraie base et le vrai stockage, avec un modèle
+remplacé par des réponses écrites à la main. Le second déroule les parcours dans un navigateur
+(Playwright requis), application démarrée, jusqu'au rapport d'analyse ; il indique en clair si
+le serveur tourne avec le client simulé.
+
+### Évaluation du moteur
+
+```bash
+npm run benchmark
+```
+
+Analyse les huit dossiers fictifs avec le modèle configuré (appels réels, payants) et écrit un
+rapport dans `benchmark-reports/`. Voir [docs/analysis-engine.md](docs/analysis-engine.md),
+section « Évaluation ».
 
 Derrière un proxy sortant, préfixez ces commandes par `NODE_USE_ENV_PROXY=1`.
 
@@ -189,6 +217,7 @@ docs/                  Documentation
 - [docs/data-model.md](docs/data-model.md) — tables, RLS, données conservées après suppression
 - [docs/document-pipeline.md](docs/document-pipeline.md) — envoi, validation, extraction, segmentation, suppression
 - [docs/analysis-lifecycle.md](docs/analysis-lifecycle.md) — statuts, transitions, idempotence
+- [docs/analysis-engine.md](docs/analysis-engine.md) — moteur d'analyse : étapes, citations, scoring, file d'attente, secrets, évaluation
 - [docs/supabase-setup.md](docs/supabase-setup.md) — configuration du projet Supabase et recette
 - [docs/backlog.md](docs/backlog.md) — éléments différés
 

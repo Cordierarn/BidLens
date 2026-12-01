@@ -65,15 +65,16 @@ Maximum : 3 tentatives par analyse (`analysis_max_attempts()` en SQL,
 
 ## Détection d'un traitement bloqué
 
-| Cas               | Règle                                                               | Effet                                           |
-| ----------------- | ------------------------------------------------------------------- | ----------------------------------------------- |
-| Traitement bloqué | `extracting` ou `analyzing` sans signe d'activité depuis 15 minutes | `failed`, code `processing_timeout`, relançable |
-| Envoi expiré      | `pending_upload` depuis plus de 2 heures                            | `failed`, code `upload_expired`, non relançable |
+| Cas                 | Règle                                                | Effet                                                                 |
+| ------------------- | ---------------------------------------------------- | --------------------------------------------------------------------- |
+| Extraction bloquée  | `extracting` sans signe d'activité depuis 15 minutes | `failed`, code `processing_timeout`, relançable                       |
+| Envoi expiré        | `pending_upload` depuis plus de 2 heures             | `failed`, code `upload_expired`, non relançable                       |
+| Analyse interrompue | Bail du job expiré (120 secondes sans signe de vie)  | Reprise par un autre exécutant, 3 tentatives par étape, puis `failed` |
 
-Fonctions SQL `fail_stalled_analyses` et `fail_expired_uploads` (réservées au serveur,
-idempotentes) et fonction pure `detectStall`. **Aucun planificateur ne les appelle encore** ;
-aujourd'hui, un traitement bloqué est détecté lorsque l'utilisateur rouvre son analyse. Le
-déclencheur périodique fait partie de la stratégie à arrêter avant la Phase 3.
+`fail_stalled_analyses` et `fail_expired_uploads` sont appelées toutes les cinq minutes par
+`pg_cron` (tâche `bidlens-maintenance`). La phase `analyzing` n'est pas gouvernée par ce
+balayage mais par les baux de la file d'attente : voir
+[analysis-engine.md](analysis-engine.md), « Traitement asynchrone ».
 
 ## Règles d'idempotence
 
@@ -95,17 +96,16 @@ déclencheur périodique fait partie de la stratégie à arrêter avant la Phase
 Le détail du comportement de chaque route figure dans
 [document-pipeline.md](document-pipeline.md).
 
-## À arrêter avant la Phase 3
+## Analyse IA
 
-Une machine à états, un polling et une route idempotente ne forment pas une file de traitement
-fiable. Une proposition précise sera soumise avant la Phase 3 sur :
+| Transition              | Déclencheur                                                      |
+| ----------------------- | ---------------------------------------------------------------- |
+| `extracted → analyzing` | Lancement par l'utilisateur (`enqueue_analysis_job`)             |
+| `analyzing → completed` | Fin du traitement (`finalize_analysis_job`), résultat enregistré |
+| `analyzing → failed`    | Erreur permanente ou tentatives épuisées                         |
+| `failed → extracted`    | Relance de l'analyse : le texte extrait est conservé             |
 
-- le mécanisme qui démarre réellement le traitement ;
-- le comportement si le navigateur est fermé ;
-- les reprises après dépassement de durée ;
-- la prévention des traitements simultanés et le verrouillage atomique d'une analyse ;
-- le nombre maximal de tentatives ;
-- la gestion des traitements orphelins ;
-- les limites de durée de la plateforme retenue.
-
-Aucun traitement ne dépendra du maintien de la page ouverte.
+Une relance d'analyse n'est possible que si l'échec est survenu après l'extraction
+(`page_count` renseigné) ; trois lancements au maximum par analyse. Une relance du traitement
+documentaire (`failed → uploaded`) reste réservée aux échecs survenus avant la fin de
+l'extraction. Aucun traitement ne dépend du maintien de la page ouverte.

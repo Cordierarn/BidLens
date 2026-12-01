@@ -4,17 +4,18 @@
 
 ## Avant ou pendant les prochaines phases
 
-| Élément                                                                         | Phase visée                |
-| ------------------------------------------------------------------------------- | -------------------------- |
-| Stratégie de traitement asynchrone (déclenchement, verrou, reprises, orphelins) | Avant la Phase 3           |
-| Jeu de référence de dossiers fictifs pour comparer les modèles                  | Avant le choix du modèle   |
-| Types TypeScript générés depuis le schéma (`supabase gen types`)                | Phase 2, projet connecté   |
-| Test end-to-end versionné du parcours d'authentification                        | Phase 4, projet connecté   |
-| Suppression de l'objet stocké avant la ligne d'analyse                          | Phase 2                    |
-| Planification de `fail_stalled_analyses` et `fail_expired_uploads`              | Phase 3                    |
-| Content Security Policy complète                                                | Phase 5                    |
-| SMTP tiers pour les emails d'authentification                                   | Avant l'ouverture publique |
-| Pages mentions légales, confidentialité, conditions d'utilisation               | Phase 4                    |
+| Élément                                                                             | Phase visée                |
+| ----------------------------------------------------------------------------------- | -------------------------- |
+| Validation de bout en bout du déclencheur `pg_cron` → `pg_net` → route interne      | Au premier déploiement     |
+| Mise en cache des prompts, si une mesure réelle montre un gain                      | Après évaluation           |
+| Élargissement du jeu d'évaluation (dossiers longs réels anonymisés, DOCX, tableaux) | Avant l'ouverture publique |
+| Relecture humaine d'un échantillon de résultats (justesse de l'interprétation)      | Avant l'ouverture publique |
+| Rapprochement des libellés de certifications et de secteurs (synonymes, langues)    | Phase 4                    |
+| Navigation de la citation vers la page du document                                  | Phase 4                    |
+| Types TypeScript générés depuis le schéma (`supabase gen types`)                    | Phase 4                    |
+| Content Security Policy complète                                                    | Phase 5                    |
+| SMTP tiers pour les emails d'authentification                                       | Avant l'ouverture publique |
+| Pages mentions légales, confidentialité, conditions d'utilisation                   | Phase 4                    |
 
 ## Après le MVP
 

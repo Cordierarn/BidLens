@@ -1,4 +1,4 @@
-# Architecture (état Phase 2)
+# Architecture (état Phase 3)
 
 ## Vue d'ensemble
 
@@ -84,7 +84,32 @@ L'orchestration IA et le score auront leur propre dossier sous `src/lib`.
 
 ## Traitement asynchrone
 
-Non construit. La validation et l'extraction s'exécutent dans la requête de confirmation.
-Les règles de la machine à états sont définies : voir
-[analysis-lifecycle.md](analysis-lifecycle.md), qui liste aussi les points à trancher avant
-la Phase 3.
+La validation et l'extraction du document s'exécutent dans la requête de confirmation.
+L'analyse IA, plus longue, passe par une file d'attente PostgreSQL (`analysis_jobs`) : la
+requête de lancement met le job en file et répond aussitôt ; le traitement se poursuit après
+la réponse (`after()`), étape par étape, sous bail, avec un point de reprise après chaque
+étape. Un déclencheur `pg_cron` + `pg_net` relance la route interne si l'invocation initiale a
+été interrompue. Aucun service supplémentaire n'est utilisé.
+
+Détail : [analysis-engine.md](analysis-engine.md).
+
+## Moteur d'analyse
+
+| Dossier / fichier                | Rôle                                                               |
+| -------------------------------- | ------------------------------------------------------------------ |
+| `src/lib/config/analysis.ts`     | Budgets de tokens, lots, baux, tentatives, versions                |
+| `src/lib/config/scoring.ts`      | Pondérations, niveaux, blocages, seuils du verdict (versionnés)    |
+| `src/lib/config/pricing.ts`      | Grille tarifaire datée, séparée du code métier                     |
+| `src/lib/ai/schemas.ts`          | Schémas Zod des sorties du modèle                                  |
+| `src/lib/ai/prompts.ts`          | Prompts des quatre types d'appel, règles sur le contenu non fiable |
+| `src/lib/ai/citations.ts`        | Vérification des citations                                         |
+| `src/lib/ai/consolidate.ts`      | Doublons, identifiants, contradictions par règles, synthèse        |
+| `src/lib/ai/scoring.ts`          | Sous-scores, couverture, blocages, verdict                         |
+| `src/lib/ai/pipeline.ts`         | Enchaînement des étapes et assemblage du résultat                  |
+| `src/lib/ai/worker.ts`           | Exécutant : bail, signe de vie, tentatives, budget de temps        |
+| `src/lib/ai/anthropic-client.ts` | Seul fichier qui appelle l'API Anthropic                           |
+| `src/lib/ai/simulated-client.ts` | Client simulé de développement, impossible en production           |
+| `src/lib/report/model.ts`        | Modèle de présentation du rapport                                  |
+
+Le pipeline dépend d'interfaces (`LlmClient`, `JobQueue`) : les mêmes scénarios tournent en
+mémoire, contre le vrai projet Supabase et, pour l'évaluation, avec le vrai modèle.
